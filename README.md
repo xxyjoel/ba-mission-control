@@ -143,9 +143,10 @@ green-phosphor **Matrix** theme. Switch live with `:theme <name>` (e.g.
 `:theme matrix`) or in Settings → Colors. Self-hosted means it's yours to
 re-theme — palettes live in `tui/lib/themes.js`.
 
-The highlighted card has its own `focus` color in every theme (a soft violet on
-BlueArch). It is never a status color, so the card you are on cannot be
-mistaken for a WORKING (cyan), waiting (yellow) or done (green) card.
+The selected card's border is white in every theme (the theme's own white:
+cream on Amber, pale green on Matrix). White is never a status color, so the
+card you are on cannot be mistaken for a WORKING (cyan), waiting (yellow) or
+done (green) card.
 
 ## Requirements
 

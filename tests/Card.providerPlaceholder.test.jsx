@@ -22,10 +22,11 @@
 // `▸ your turn →`, so the grid says which sessions are ready for the owner.
 // No other line in any case changed (checked line by line on 2026-11-17).
 //
-// 0494 deliberately changed the one focused case, "zero-valued fresh session,
-// focused, narrow card": the highlight moved from accent (25;212;212) to the
-// new `focus` color (179;146;240) on the border, slot number and name. The
-// ▸ glyph keeps accent. Checked line by line on 2026-11-28: no other change.
+// 0496 deliberately changed the one focused case, "zero-valued fresh session,
+// focused, narrow card": the selected card's border went from accent
+// (25;212;212) to white (255;255;255). The slot number, name and ▸ glyph keep
+// accent. Checked line by line against the 1.2.8 fixture on 2026-11-28: no
+// other change.
 
 import './lib/force-color.js';
 import React from 'react';
