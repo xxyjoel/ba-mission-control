@@ -47,6 +47,12 @@ export function buildHookSettings({ emitterPath }) {
       // it to clear a pending awaitingPrompt so a resolved ask can never pin
       // the card on INPUT? while claude works.
       PostToolUse: [defaultGroup],
+      // 0490: claude is about to show a tool permission dialog. Its own status
+      // file stays busy for these, and the permission_prompt notice comes
+      // 10–20 s later. The emitter prints nothing, so it never decides.
+      PermissionRequest: [defaultGroup],
+      // 0490: a tool call failed — clears a pending permission request.
+      PostToolUseFailure: [defaultGroup],
       Stop: [defaultGroup],
     },
   };

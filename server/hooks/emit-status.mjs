@@ -55,6 +55,9 @@ async function main() {
   // background agent's PreToolUse burst was overwriting 'waiting' back to
   // 'working' while a permission box sat on screen (focus-duck).
   if (agent_id !== undefined || agent_type !== undefined) record.sub = true;
+  // 0490: which subagent, so its permission request is cleared only by that
+  // subagent's own next tool event. An opaque id, capped.
+  if (typeof agent_id === 'string' && agent_id) record.agent = agent_id.slice(0, 64);
   // 0439: claude reports its current permission mode on the hook payload
   // (UserPromptSubmit, PreToolUse, …), so a Shift+Tab made inside claude
   // reaches mc. Kept on ANY event that carries it. Capped like tool_name; the

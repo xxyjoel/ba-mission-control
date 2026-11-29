@@ -49,6 +49,9 @@ function statusColor(status, theme, isApproval) {
 // findable even when the user is zoomed into another agent.
 function pendingApproval(agent) {
   if (agent.status !== 'waiting') return null;
+  // 0490: when the status came from claude's own file, approval comes only
+  // from the permission hook, never from reading claude's text.
+  if (agent.statusExact) return agent.approvalWaiting ? { kind: 'approval' } : null;
   const tail = agent.tail || [];
   for (let i = tail.length - 1; i >= 0; i--) {
     const l = tail[i];
@@ -359,6 +362,7 @@ export default function Card({ agent, focused, threshold, warnPct, borderStyle, 
   const verdict = triageVerdict({
     status: agent.status, approval: !!approval, stuckMin: agent.stuckMin || 0,
     bgLive, jobCount, todoTotal, todoDone,
+    unread: !!agent.unread, runningTool: agent.runningTool || null,
   });
   const action = verdict.action;
   const actionColor = { red: theme.red, yellow: theme.yellow, green: theme.green }[verdict.tone] || theme.dim;

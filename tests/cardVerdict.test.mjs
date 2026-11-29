@@ -72,3 +72,29 @@ test('the ↳ row: counts first, then the oldest age, then names', () => {
   assert.equal(row({ agents: [ag('a')], agentCount: 1, jobs: [job('x', 2), job('y', 1)] }), '⋔1 agent · 2 jobs · 2h00m');
   assert.equal(row({ agentCount: null, bgLive: true, jobs: [job('x', 2)] }), '⋔ agents · 1 job · 2h00m');
 });
+
+// ── 0491/0492 ────────────────────────────────────────────────────────────────
+
+const M = 60_000;
+
+test('0492: an unread reply wins over background work; the ↳ row still lists it', () => {
+  assert.deepEqual(V({ status: 'idle', unread: true, bgLive: true, jobCount: 1 }), { action: 'new reply · read it →', tone: 'green' });
+  assert.deepEqual(V({ status: 'idle', unread: true }), { action: 'new reply · read it →', tone: 'green' });
+  // Read: background work again says check back.
+  assert.deepEqual(V({ status: 'idle', unread: false, bgLive: true }), { action: 'check back', tone: 'dim' });
+  // A question or approval still outranks an unread reply.
+  assert.equal(V({ status: 'waiting', unread: true }).action, 'needs input · answer to continue');
+  // While claude works, unread does not show.
+  assert.equal(V({ status: 'working', unread: true }).action, '');
+});
+
+test('0491: a long tool call shows its facts, never STUCK', () => {
+  const tool = (elapsedMin, limitMin, overLimit = false) => ({
+    name: 'Bash', elapsedMs: elapsedMin * M, limitMs: limitMin == null ? null : limitMin * M, overLimit,
+  });
+  assert.deepEqual(V({ status: 'working', runningTool: tool(8, 10) }), { action: 'Bash · 8m of 10m', tone: 'dim' });
+  assert.deepEqual(V({ status: 'working', runningTool: tool(8, null) }), { action: 'Bash · 8m', tone: 'dim' });
+  assert.deepEqual(V({ status: 'working', runningTool: tool(11, 10, true) }), { action: 'Bash past its 10m limit · take a look →', tone: 'yellow' });
+  // Under a minute: the row stays as before.
+  assert.equal(V({ status: 'working', runningTool: { name: 'Bash', elapsedMs: 30_000, limitMs: null } }).action, '');
+});

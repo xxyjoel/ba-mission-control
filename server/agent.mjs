@@ -952,6 +952,14 @@ export class Agent extends EventEmitter {
       // 0 when alive; minutes of silence when stuck (>= 5min while
       // working/waiting). Card.jsx renders a red STUCK chip on >0.
       stuckMin,
+      // 0489–0492: PtyAgent fields. The legacy stream-json path has no claude
+      // status file, no permission hook and no unread tracking; present so
+      // both classes ship the same keys.
+      approvalWaiting: false,
+      runningTool: null,
+      unread: false,
+      statusReason: null,
+      statusExact: false,
       // 0403: background-agent chip. The legacy path has no sub-tagged hook
       // clock (that arrives via statusHookTailer, PtyAgent only), so this
       // counts outstanding Task/Workflow calls only. Present so both classes

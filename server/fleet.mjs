@@ -17,6 +17,7 @@ import { MockAgent } from './mockAgent.mjs';
 import { PtyAgent } from './ptyAgent.mjs';
 import { samplePids } from './procStats.mjs';
 import { sampleClaudeShells, matchShells, UNTRACKED_MIN_AGE_MS } from './bgShellJobs.mjs';
+import { clearApprovedBashPermission } from './statusHookTailer.mjs';
 import { getProvider } from './providers/index.mjs';
 
 const DEFAULT_SLOTS = 10;
@@ -275,7 +276,10 @@ export class Fleet extends EventEmitter {
           .filter((x) => sampleStartTs - x.startTs >= UNTRACKED_MIN_AGE_MS).map((x) => x.pid).join(',');
         const before = shown(a.untrackedShells);
         a.untrackedShells = untracked;
-        if (ended.length || before !== shown(untracked)) a.emit?.('change');
+        // 0490: a Bash shell newer than a pending permission request means
+        // the user approved it and the call is running.
+        const approved = clearApprovedBashPermission(a, shellsByRoot.get(pid));
+        if (approved || ended.length || before !== shown(untracked)) a.emit?.('change');
       }
     }).catch(() => { this.#bgShellSampleInflight = false; });
   }
@@ -340,6 +344,11 @@ export class Fleet extends EventEmitter {
 
   agentById(id) {
     return this.agents.find((a) => a && a.id === id) || null;
+  }
+
+  // 0492: the user is looking at this slot (zoom), so its last reply is read.
+  markSeen(id) {
+    try { this.agentById(id)?.markSeen?.(); } catch {}
   }
 
   launch({ slot, cwd, branch, model, name, permissionMode, prompt, sessionId, resume, provider = 'claude', autoTrust = false }) {

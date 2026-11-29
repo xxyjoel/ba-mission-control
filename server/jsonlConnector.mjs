@@ -118,6 +118,44 @@ function recordTs(ev) {
   return Number.isFinite(t) ? t : Date.now();
 }
 
+// 0489/0491: the main turn's own state, from records claude writes. A turn is
+// open from its prompt (or any main-thread record after it) until claude's
+// turn_duration record, which claude writes after every Stop hook has
+// finished. openTools holds the main thread's tool calls that have no result
+// yet: Map<tool_use_id, {name, startTs, limitMs}>.
+function openMainTurn(agent) {
+  agent.mainTurnOpen = true;
+}
+
+// ts: the record time of what ended the turn (turn_duration, an interrupt,
+// /clear). deriveStatus compares claude's status-file time with it.
+function closeMainTurn(agent, ts) {
+  agent.mainTurnOpen = false;
+  agent.openTools?.clear?.();
+  if (Number.isFinite(ts)) agent.turnEndTs = ts;
+}
+
+// The limit claude enforces on a Bash call, in milliseconds, when the input
+// states one. Only Bash: other tools (MCP tools above all) may use a
+// `timeout` field in other units. A background call returns at once (its
+// result is the launch receipt), so it has no limit to show. No default is
+// assumed when the input has none.
+function toolLimitMs(name, input) {
+  if (name !== 'Bash') return null;
+  if (!input || typeof input !== 'object' || input.run_in_background === true) return null;
+  const t = input.timeout;
+  return Number.isFinite(t) && t > 0 ? t : null;
+}
+
+function trackToolOpen(agent, p, ts) {
+  if (typeof p?.id !== 'string') return;
+  if (!(agent.openTools instanceof Map)) agent.openTools = new Map();
+  agent.openTools.set(p.id, { name: String(p.name).slice(0, 60), startTs: ts, limitMs: toolLimitMs(p.name, p.input) });
+  // A turn holds a handful of calls; this only guards a transcript that
+  // never returns results.
+  capMap(agent.openTools, 64);
+}
+
 function noteJobEnds(agent, text) {
   const ended = trackJobEnds(agent, text);
   for (const j of ended) {
@@ -312,6 +350,7 @@ function handleUserContent(ev, agent) {
         // 0486: keep the Agent call's label for a background launch receipt.
         const pendingSub = agent.pendingSubagents?.get(p.tool_use_id);
         trackSubagentEnd(agent, p.tool_use_id);
+        agent.openTools?.delete?.(p.tool_use_id); // 0491
         const text = typeof p.content === 'string'
           ? p.content
           : Array.isArray(p.content) ? p.content.map(c => c.text || '').join('\n') : '';
@@ -345,6 +384,8 @@ function handleUserContent(ev, agent) {
       // 0408-P4 exception: an interrupt tool_result ENDS the turn — claude
       // will not act on it; the session is back at the prompt.
       agent.status = interrupted ? 'idle' : 'working';
+      // 0489: an interrupt ends the turn with no turn_duration after it.
+      if (interrupted) closeMainTurn(agent, recordTs(ev)); else openMainTurn(agent);
       agent.awaitingPrompt = null;
       if (interrupted && agent.hookStatus != null) {
         // The interrupt is the Stop that never fires: no Stop hook followed
@@ -388,6 +429,8 @@ function handleUserContent(ev, agent) {
     agent.lastTokRate = 0;
     agent.activity = '';
     agent.status = 'idle';
+    closeMainTurn(agent, recordTs(ev)); // 0489
+    agent.unreadSince = 0; // 0492: nothing left to read in a cleared conversation
     agent.awaitingPrompt = null; // 0390: fresh conversation — no pending ask
     pushTail(agent, { kind: 'sys', text: 'context cleared (/clear)' });
     return true;
@@ -396,6 +439,7 @@ function handleUserContent(ev, agent) {
   pushTail(agent, { kind: 'user', text: text.slice(0, 8000), preview: firstLine(text, 240) });
   agent.messageCount = (agent.messageCount || 0) + 1;
   agent.status = 'working';
+  openMainTurn(agent); // 0489
   // 0390: a plain user message IS the human acting — an ask answered by
   // TYPING (or dictation committed on ⏎, or an Esc-then-type) lands here as
   // a user event with NO tool_result, so the tool_result clear never fires
@@ -418,6 +462,10 @@ function handleAssistant(ev, agent) {
     agent.resolvedModel = msg.model;
     changed = true;
   }
+
+  // 0489: a main-thread assistant record means the main turn is running. A
+  // turn_duration written mid-work (0198) is undone by the next record.
+  if (!ev.isSidechain) openMainTurn(agent);
 
   const parts = Array.isArray(msg.content) ? msg.content : [];
   // Track the last assistant text in this message so an end_turn can be
@@ -450,6 +498,7 @@ function handleAssistant(ev, agent) {
       pushTail(agent, { kind: 'tool', tool: p.name, text: summary });
       agent.activity = `${p.name}: ${summary}`.slice(0, 200);
       trackSubagentStart(agent, p);
+      if (!ev.isSidechain) trackToolOpen(agent, p, recordTs(ev)); // 0491
       // 0483: pair a Bash call with its background-start receipt, and end a
       // job that TaskStop names (a stop leaves no finish notice).
       noteBashUse(agent, p, recordTs(ev));
@@ -613,6 +662,14 @@ function handleSystem(ev, agent) {
     // is the canonical turnCount increment point on the PTY path.
     agent.turnCount = (agent.turnCount || 0) + 1;
     agent.status = 'idle';
+    // 0489: claude writes this after every Stop hook has finished, so the main
+    // turn is over here, not at mc's own Stop hook (which runs first).
+    const ts = recordTs(ev);
+    closeMainTurn(agent, ts);
+    // 0492: a reply the user has not opened yet. A record older than the last
+    // time the user opened the slot (or than this agent object, for the
+    // startup replay) was already seen; a tailer restart replays those too.
+    if (ts > (agent.seenTs || agent.spawnedAt || 0)) agent.unreadSince = ts;
     return true;
   }
   if (sub === 'compact_boundary') {

@@ -31,6 +31,7 @@
 // - R13: spawn is injectable for tests — defaults to node-pty.spawn.
 
 import { deriveStatus } from './deriveStatus.mjs';
+import { createClaudeStatusReader } from './claudeStatusFile.mjs';
 import { jobsSnapshot, visibleJobs } from './bgShellJobs.mjs';
 import { PtyCore, bottomContentRows, childEnv } from './ptyCore.mjs';
 import { randomUUID } from 'node:crypto';
@@ -309,6 +310,22 @@ export class PtyAgent extends PtyCore {
     // 0 when no prompt is outstanding. Used by #collectSignals() / deriveStatus.
     this.awaitingPromptTs = 0;
     this.costCapUSD = 0;
+    // 0489: claude's own status file for this process ({status, waitingFor,
+    // statusTs} or null), read each tailer tick. The main turn's state and
+    // its end time come from the transcript (jsonlConnector).
+    this.claudeState = null;
+    this._readClaudeStatus = createClaudeStatusReader();
+    this.mainTurnOpen = false;
+    this.turnEndTs = 0;
+    // 0490: a tool permission request from the PermissionRequest hook,
+    // {ts, agent, tool} or null. Set and cleared by statusHookTailer.
+    this.permissionPending = null;
+    // 0491: the main thread's open tool calls, Map<id,{name,startTs,limitMs}>.
+    this.openTools = new Map();
+    // 0492: when the last unread turn ended (0 = nothing unread), and when
+    // the user last opened this slot.
+    this.unreadSince = 0;
+    this.seenTs = 0;
   }
 
   // ── PtyCore provider hooks ────────────────────────────────────────────────
@@ -370,6 +387,11 @@ export class PtyAgent extends PtyCore {
     this.bgJobs.clear();
     this.untrackedShells = [];
     this.bgAgents.clear();
+    // 0489/0490/0491: state of the previous process. The new one writes its
+    // own status file; the transcript replay rebuilds the turn state.
+    this.claudeState = null;
+    this.permissionPending = null;
+    this.openTools.clear();
     const kind = this.resuming ? 'resume' : 'spawn';
     dlog('pty', kind, { slot: this.slot, pid: this.pty?.pid, model: modelArg, sid: String(this.sessionId).slice(0, 8) });
     this.appendTail({
@@ -512,6 +534,30 @@ export class PtyAgent extends PtyCore {
     try { this.tailer?.tick?.(); } catch {}
     try { this.statusTailer?.tick?.(); } catch {}
     try { this.usageTailer?.scan?.(); } catch {}
+    try { this.#readClaudeState(); } catch {}
+  }
+
+  // 0489: one stat (and a small read when it changed) of claude's own status
+  // file. Emits only when the state moved.
+  #readClaudeState() {
+    const pid = this.pty?.pid;
+    const next = Number.isInteger(pid) ? this._readClaudeStatus(pid) : null;
+    const prev = this.claudeState;
+    const same = prev === next || (prev && next && prev.status === next.status
+      && prev.waitingFor === next.waitingFor && prev.statusTs === next.statusTs);
+    if (same) return;
+    this.claudeState = next;
+    // 0490: no permission dialog can be open once claude's turn is over.
+    if (next && (next.status === 'idle' || next.status === 'shell')) this.permissionPending = null;
+    this.emit('change');
+  }
+
+  // 0492: the user opened this slot, so its last reply has been seen.
+  markSeen() {
+    this.seenTs = Date.now();
+    if (!this.unreadSince) return;
+    this.unreadSince = 0;
+    this.emit('change');
   }
 
   async refreshGit() {
@@ -644,6 +690,13 @@ export class PtyAgent extends PtyCore {
       // 0468: only before the first drain — after it the dialog has been
       // answered, and a quoted copy in the transcript must not flip status.
       scanTrust:       () => !this.ready && this.#scanTrustDialog(),
+      // 0489–0491: claude's own status file, the transcript's turn state, the
+      // PermissionRequest hook and the open tool calls.
+      claudeState:     this.claudeState,
+      mainTurnOpen:    !!this.mainTurnOpen,
+      turnEndTs:       this.turnEndTs || 0,
+      permissionPending: this.permissionPending,
+      openTools:       this.openTools,
     };
   }
 
@@ -652,7 +705,7 @@ export class PtyAgent extends PtyCore {
     // deriveStatus (server/deriveStatus.mjs — every branch and the incident
     // notes behind it live there). The one clock read is here.
     const now = Date.now();
-    const { status, stuckMin, bgCount, bgStatus, activeSubagents } =
+    const { status, stuckMin, bgCount, bgStatus, activeSubagents, approvalWaiting, runningTool, reason, exact } =
       deriveStatus(this.#collectSignals(), now);
     // 0254: the temporary MC_DEBUG status probe was removed — the hook-based
     // source-of-truth (verified live 2026-07-01) replaced the regex guesswork it
@@ -696,6 +749,16 @@ export class PtyAgent extends PtyCore {
       messageCount: this.messageCount,
       lastEventTs: this.lastEventTs,
       stuckMin,
+      // 0490: a tool permission prompt is open (red "needs approval").
+      approvalWaiting: !!approvalWaiting,
+      // 0491: the open tool call's facts while the turn runs, or null.
+      runningTool,
+      // 0492: a finished turn the user has not opened yet.
+      unread: this.unreadSince > 0,
+      // 0489: which rule decided the status (explainability only), and
+      // whether it came from claude's own status file.
+      statusReason: reason || null,
+      statusExact: !!exact,
       bgCount,       // 0403: outstanding background agents (Task/Workflow or sub hooks)
       bgStatus,      // 0403: 'working' while any are live, else null
       // 0483: background shell jobs still running, oldest first. Reported

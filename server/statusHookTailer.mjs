@@ -79,13 +79,19 @@ export function startStatusHookTailer({ agent, drive = 'self' }) {
       const events = await core.readNew();
       if (stopped) return;
       for (const ev of events) {
+        // 0490: tool permission requests, main thread and subagents alike —
+        // before the subagent gate below, which skips subagent tool events.
+        if (notePermissionEvent(agent, ev)) agent.emit?.('change');
         // 0395: a SUBAGENT's tool events (record.sub, from agent_id in the
         // hook payload) say nothing about the MAIN thread's state — a
         // background agent hammering Bash/Edit must not overwrite 'waiting'
         // while the main thread sits on a permission box (focus-duck,
         // 2026-08-29). Notifications/Stop still flow: a subagent tool's
         // permission prompt surfaces in the main UI and genuinely blocks.
-        if (ev?.sub && (ev.event === 'PreToolUse' || ev.event === 'PostToolUse')) {
+        // 0490: PermissionRequest and PostToolUseFailure are subagent tool
+        // events too; past this gate a subagent's permission_mode would move
+        // the main thread's mode chip.
+        if (ev?.sub && SUB_TOOL_EVENTS.has(ev.event)) {
           // 0398: invisible to hookStatus, but NOT to liveness — background
           // Agent launches return their tool_result instantly and the main
           // thread then Stops, so these events are the ONLY evidence that
@@ -123,7 +129,7 @@ export function startStatusHookTailer({ agent, drive = 'self' }) {
         // contract, enforced in mapEventToStatus) — this branch only lifts a
         // stale 'waiting'. Sub-tagged PostToolUse never reaches here (0395 gate
         // above).
-        if (ev?.event === 'PostToolUse' && agent.hookStatus === 'waiting') {
+        if ((ev?.event === 'PostToolUse' || ev?.event === 'PostToolUseFailure') && agent.hookStatus === 'waiting') {
           agent.hookStatus = 'working';
           agent.hookStatusTs = eventTs(ev); // 0449
           agent.emit?.('change');
@@ -325,6 +331,76 @@ export function createReadCore(filePath) {
       return events;
     },
   };
+}
+
+/**
+ * notePermissionEvent(agent, ev) — 0490. Sets or clears
+ * agent.permissionPending ({ts, agent, tool}) from one hook record. Returns
+ * true when it changed.
+ *
+ * PermissionRequest fires when claude is about to show a tool permission
+ * dialog (hooks docs). It carries no tool_use_id, so the clear matches on the
+ * thread and the tool name:
+ *   main thread  that tool's PostToolUse / PostToolUseFailure, or Stop /
+ *                StopFailure (a denial usually ends the turn)
+ *   subagent     that subagent's next tool event (it runs one call at a time)
+ *   both         UserPromptSubmit (the user acted). ptyAgent also clears it
+ *                when claude's status file reads idle or shell.
+ * A request older than this claude process is the previous process's history
+ * (the status file is replayed from the start on every spawn).
+ */
+// Subagent tool events: none of them says anything about the main thread.
+export const SUB_TOOL_EVENTS = new Set(['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest']);
+
+/**
+ * clearApprovedBashPermission(agent, shells) — 0490. No hook reports that the
+ * user APPROVED a request; the next hook is PostToolUse, when the call ends.
+ * For a 10-minute Bash call that left the card on "needs approval" the whole
+ * time. claude starts a new shell for an approved Bash call, so a claude Bash
+ * shell that started after the request means it was approved and is running.
+ * shells: [{pid, startTs}] from the Fleet's shell sample (ps etime, whole
+ * seconds), so only a shell from a LATER second than the request counts.
+ * Returns true when it cleared. Other tools end soon after approval, and
+ * their PostToolUse clears them.
+ */
+export function clearApprovedBashPermission(agent, shells) {
+  const p = agent?.permissionPending;
+  if (!p || p.tool !== 'Bash' || !Array.isArray(shells)) return false;
+  const after = Math.floor(p.ts / 1000) * 1000 + 1000;
+  if (!shells.some((s) => Number.isFinite(s?.startTs) && s.startTs >= after)) return false;
+  agent.permissionPending = null;
+  return true;
+}
+
+export function notePermissionEvent(agent, ev) {
+  if (!agent || ev == null || typeof ev !== 'object') return false;
+  const thread = typeof ev.agent === 'string' ? ev.agent : (ev.sub ? '?' : null);
+  if (ev.event === 'PermissionRequest') {
+    const since = agent.permissionModeArgvTs || agent.spawnedAt || 0;
+    const ts = eventTs(ev);
+    if (ts < since) return false;
+    agent.permissionPending = {
+      ts,
+      agent: thread,
+      tool: typeof ev.tool_name === 'string' ? ev.tool_name : null,
+    };
+    return true;
+  }
+  const p = agent.permissionPending;
+  if (!p) return false;
+  let clear = false;
+  if (ev.event === 'UserPromptSubmit') {
+    clear = true;
+  } else if (p.agent) {
+    clear = thread === p.agent
+      && (ev.event === 'PreToolUse' || ev.event === 'PostToolUse' || ev.event === 'PostToolUseFailure');
+  } else if (thread === null) {
+    if (ev.event === 'PostToolUse' || ev.event === 'PostToolUseFailure') clear = !p.tool || ev.tool_name === p.tool;
+    else if (ev.event === 'Stop' || ev.event === 'StopFailure') clear = true;
+  }
+  if (!clear) return false;
+  agent.permissionPending = null;
+  return true;
 }
 
 /**

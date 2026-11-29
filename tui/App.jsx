@@ -930,6 +930,16 @@ export default function App({
     ? (fleet.agentById(zoomedId) || zoomedSnap)
     : null;
 
+  // 0492: a slot shown in zoom has been read. Mark it when zoom opens, when a
+  // turn ends while zoom shows it, and once more when zoom closes.
+  const zoomShowingId = modal === 'zoom' && zoomedId ? zoomedId : null;
+  const zoomedUnread = !!zoomedSnap?.unread;
+  useEffect(() => {
+    if (!zoomShowingId) return undefined;
+    fleet.markSeen?.(zoomShowingId);
+    return () => { fleet.markSeen?.(zoomShowingId); };
+  }, [zoomShowingId, zoomedUnread]);
+
   // If the focused slot is empty (e.g., the user just killed it) and
   // there's another live agent, slide focus to the nearest live one so
   // hotkeys keep working without an extra arrow press.
