@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.2.9] — 2026-11-28
+
 ### Changed
 - Card status now comes from the state claude writes about itself
   (`~/.claude/sessions/<pid>.json`) plus exact transcript and hook records.
