@@ -29,9 +29,27 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 //   yellow  needs you soon, or something looks wrong
 //   green   done: your turn
 //   dim     leave it alone for now
-// Order matters: a question waiting for you wins over background work, and
-// background work wins over every "done" verdict.
-export function triageVerdict({ status, approval = false, stuckMin = 0, bgLive = false, jobCount = 0, todoTotal = 0, todoDone = 0 }) {
+// Order matters: a question waiting for you wins over background work, an
+// unread reply wins over background work (0492), and background work wins
+// over every other "done" verdict.
+// runningToolText — 0491. Facts about the open tool call, shown once it has
+// run a minute: "Bash · 8m of 10m", or "Bash · 8m" when it set no limit.
+// null under a minute (the status row already says WORKING).
+export const RUNNING_TOOL_SHOW_MS = 60_000;
+export function runningToolText(t) {
+  if (!t || !(t.elapsedMs >= RUNNING_TOOL_SHOW_MS)) return null;
+  const name = String(t.name || 'tool');
+  if (t.overLimit && t.limitMs) {
+    return { action: `${name} past its ${fmtDurShort(t.limitMs)} limit · take a look →`, tone: 'yellow' };
+  }
+  const of = t.limitMs ? ` of ${fmtDurShort(t.limitMs)}` : '';
+  return { action: `${name} · ${fmtDurShort(t.elapsedMs)}${of}`, tone: 'dim' };
+}
+
+export function triageVerdict({
+  status, approval = false, stuckMin = 0, bgLive = false, jobCount = 0, todoTotal = 0, todoDone = 0,
+  unread = false, runningTool = null,
+}) {
   if (status === 'error') return { action: 'errored · see log', tone: 'red' };
   if (status === 'paused') return { action: 'paused', tone: 'dim' };
   if (status === 'waiting') {
@@ -43,11 +61,18 @@ export function triageVerdict({ status, approval = false, stuckMin = 0, bgLive =
     // stuckMin is set only for a working slot with no real event for 5+ min;
     // the status row already says STUCK Nm.
     if (stuckMin > 0) return { action: 'take a look →', tone: 'yellow' };
+    // 0491: a long tool call shows its own facts instead of a guess.
+    const tool = runningToolText(runningTool);
+    if (tool) return tool;
     // 0386: with no plan, the row stays blank — the status row already says
     // WORKING. With a plan, "check back" sits beside the burndown bar.
     return { action: todoTotal > 0 ? 'check back' : '', tone: 'dim' };
   }
   if (status !== 'idle') return { action: '', tone: 'dim' };
+  // 0492: a finished turn the user has not opened. It may hold a question;
+  // only the user reading it can tell. Ahead of background work, which the
+  // ↳ row still lists.
+  if (unread) return { action: 'new reply · read it →', tone: 'green' };
   // Idle: claude's own turn is over. Background work means "not yet" — the
   // same verb as working, and the ↳ row says what is still running.
   if (bgLive || jobCount > 0) return { action: 'check back', tone: 'dim' };

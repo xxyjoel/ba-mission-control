@@ -56,9 +56,10 @@ resumes, `:clear` / `:restart` and `:cr` once the fleet reaches its daily figure
 next message or launch: a turn that is already running finishes, so the final total can
 end up a little past the figure. These refuse work; they do not just report it afterwards.
 
-**Never hunt for the stuck one.** Status comes from Claude Code's own lifecycle
-hooks, not from watching a pane go quiet, so a session blocked on a permission prompt
-reads as needing you rather than as idle. Answer it with one key from the grid.
+**Never hunt for the stuck one.** Status comes from the state Claude Code writes
+about itself and from its lifecycle hooks, not from watching a pane go quiet or
+reading claude's text, so a session blocked on a permission prompt reads as
+needing you rather than as idle. Answer it with one key from the grid.
 
 **Find the agents you forgot you were paying for.** `:bg` lists the conversations
 claude is running outside your fleet — the ones a force-closed terminal left behind,
@@ -141,6 +142,10 @@ Gruvbox Dark, Catppuccin Mocha, Solarized Dark, Amber (CRT), and the
 green-phosphor **Matrix** theme. Switch live with `:theme <name>` (e.g.
 `:theme matrix`) or in Settings → Colors. Self-hosted means it's yours to
 re-theme — palettes live in `tui/lib/themes.js`.
+
+The highlighted card has its own `focus` color in every theme (a soft violet on
+BlueArch). It is never a status color, so the card you are on cannot be
+mistaken for a WORKING (cyan), waiting (yellow) or done (green) card.
 
 ## Requirements
 
@@ -233,18 +238,27 @@ count is zero, and none is drawn when claude's session list could not be read �
 an absent mark never claims there is only one conversation.
 
 The triage row answers the scan-10-cards question "is this ready for me":
+- `new reply · read it →` (green): claude finished a turn you have not opened
+  yet. Opening the slot in zoom marks it read. It comes before `check back`, so
+  a reply that may ask you something is never hidden behind background work;
+  the `↳` row still lists that work.
 - `your turn →` (green): claude is idle, nothing runs in the background, and
   no plan is left open. Jump in.
 - `ready to review →` (green): the same, with every planned step done.
 - `check back`: not yet. claude is working through a plan, or its turn is
   over but background agents or shell jobs still run. The `↳` row says what.
 - `needs a nudge →` (yellow): claude stopped with planned steps left.
-- `take a look →` (yellow): working, but no progress for 5+ minutes (STUCK).
+- `Bash · 8m of 10m`: a tool call has run for a minute or more. The time limit
+  shows when the call set one (Bash only). It turns into
+  `Bash past its 10m limit · take a look →` (yellow) once the call runs 30 s
+  past that limit.
+- `take a look →` (yellow): only when mc cannot read claude's status file (see
+  Status accuracy): working, but no progress for 5+ minutes (STUCK).
 - `needs input · answer to continue` (yellow) and
   `needs approval · answer to proceed` (red): claude is waiting on you.
 
-A working card with no plan leaves the row blank; its status already says
-WORKING. Nothing that is still running ever reads green.
+A working card with no plan and no long tool call leaves the row blank; its
+status already says WORKING. Nothing that is still running ever reads green.
 
 **Paging.** The grid shows at most **Max windows per pane** cards at once
 (Settings → LAYOUT, `windowsPerPane`, default 9 — a 3×3); when more sessions
@@ -389,8 +403,10 @@ toast.
 
 **Not states (derived indicators):**
 
-- `STUCK Nm` — a red chip on the card when an agent is `working` and nothing
-  real has happened for ≥ 5 minutes: no transcript line and no hook event
+- `STUCK Nm` — only when mc cannot read claude's status file (an older claude,
+  or before claude writes it). With the file, a long tool call shows its time
+  and limit on the triage row instead. A red chip on the card when an agent is
+  `working` and nothing real has happened for ≥ 5 minutes: no transcript line and no hook event
   (`agent.stuckMin`). Claude redrawing its spinner does not count, so a tool
   or thinking phase that runs longer than 5 minutes with no output also shows
   STUCK. Never shown beside `waiting` (the session is waiting on you) or
@@ -409,7 +425,31 @@ toast.
   rendered on the card at all — only the numeric score — so it carries no
   terminal-escape surface (zoom still shows the verdict word, `humanize()`d).
 
-**Status accuracy — hook-driven source of truth.** The session JSONL has no
+**Status accuracy — claude's own state first.** claude writes its state to
+`~/.claude/sessions/<pid>.json` each time it changes: `busy`, `shell`, `idle`
+or `waiting` (with what it waits for). When mc can read that file, the card
+status comes from it and from exact records, with no screen check and no text
+rule:
+
+- `waiting` in the file → **`waiting`**: claude's question tool, MCP input
+  forms, sandbox network requests and claude's own dialogs.
+- Tool permission prompts (Bash, file edits, web fetches …) do not show in that
+  file. mc registers the `PermissionRequest` hook, which claude runs only when
+  it is about to ask you, so the card turns red at once. It clears when the
+  tool finishes or fails, the turn ends, you send a prompt, or, for Bash, a new
+  claude shell starts after the request (no hook reports an approval).
+- `busy` means a turn is running *or* a background agent or workflow is live.
+  The transcript's `turn_duration` record, which claude writes after every Stop
+  hook has finished, says which: before it the card reads **`working`** (a slow
+  Stop hook no longer shows IDLE early); after it, **`idle`** with the
+  background work on the `↳` row.
+- `idle` and `shell` (turn over, background shells running) → **`idle`**.
+
+The file is internal to claude, not a documented interface. Without it (an
+older claude, or before claude writes it), mc uses the hook rules below
+unchanged.
+
+**Fallback — hook-driven status.** The session JSONL has no
 permission-prompt event and marks `end_turn` *mid-work*, so a JSONL-only status
 misreads: it shows `working` when the agent is actually blocked on a tool-approval
 prompt, or `idle` mid-turn. mc fixes this by injecting Claude Code's own lifecycle
@@ -965,7 +1005,7 @@ These guard against the failure modes that hit hardest at fleet scale.
   force-closed terminal), the card says exactly that — with the fix
   (`claude agents` → stop the orphan, then `:resume` the slot) — instead of
   silently burning restart attempts on a failure that can't succeed.
-- **Stuck-detection.** When a slot is `working` but has had no transcript
+- **Stuck-detection** (only when mc cannot read claude's status file). When a slot is `working` but has had no transcript
   line and no hook event in the last 5 minutes (screen redraws do not count),
   the card shows a red `STUCK Nm` chip and a one-shot toast fires (`slot N ·
   stuck 5m · no events while working`). Re-arms automatically when the

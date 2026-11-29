@@ -6,6 +6,28 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- Card status now comes from the state claude writes about itself
+  (`~/.claude/sessions/<pid>.json`) plus exact transcript and hook records.
+  No screen check and no text rule decides it while that file is readable.
+  Older claude versions fall back to the previous rules.
+- A long tool call shows its facts, such as `Bash · 8m of 10m`, instead of
+  `STUCK`. It is flagged only when it runs 30 s past its own time limit.
+- The highlighted card has its own color in every theme. On BlueArch it was
+  teal, like a WORKING card; it is now a soft violet.
+
+### Added
+- `new reply · read it →`: a finished turn stays marked until you open the
+  slot in zoom, ahead of `check back`.
+- Tool permission prompts show at once, from claude's `PermissionRequest`
+  hook. Slots pick up the new hooks when their claude starts or restarts.
+
+### Fixed
+- A card no longer reads IDLE while claude still runs its end-of-turn hooks
+  (seen for about 50 s per turn with a slow Stop hook).
+- A card whose turn is over but whose background agents still run no longer
+  reads WORKING.
+
 ## [1.2.8] — 2026-11-17
 
 ### Fixed

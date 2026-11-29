@@ -59,6 +59,37 @@ export const BG_ABANDON_MS = 30 * 60 * 1000;
 
 export const STUCK_MIN_THRESHOLD = 5;
 
+// 0489: after claude's turn-end record, its status file may still say busy
+// for a moment before it is rewritten to idle. Within this window a busy file
+// is not yet read as "background agents live".
+export const FILE_SETTLE_MS = 3000;
+
+// 0491: a tool call claude limits (input.timeout) ends at that limit. One
+// still open this long past it is flagged.
+export const OVER_LIMIT_GRACE_MS = 30_000;
+
+// runningToolOf — 0491. The main thread's oldest open tool call that is not
+// a foreground agent (those show in the agents list), as facts: its name, how
+// long it has run, and its own limit when the input set one.
+function runningToolOf(openTools, pendingSubagents, now) {
+  if (!(openTools instanceof Map) || openTools.size === 0) return null;
+  let oldest = null;
+  for (const [id, t] of openTools) {
+    if (pendingSubagents?.has?.(id)) continue;
+    if (!t || !Number.isFinite(t.startTs)) continue;
+    if (!oldest || t.startTs < oldest.startTs) oldest = t;
+  }
+  if (!oldest) return null;
+  const elapsedMs = Math.max(0, now - oldest.startTs);
+  const limitMs = Number.isFinite(oldest.limitMs) ? oldest.limitMs : null;
+  return {
+    name: oldest.name,
+    elapsedMs,
+    limitMs,
+    overLimit: limitMs != null && elapsedMs > limitMs + OVER_LIMIT_GRACE_MS,
+  };
+}
+
 function tryBool(fn) {
   try { return !!fn?.(); } catch { return false; }
 }
@@ -86,6 +117,14 @@ export function deriveStatus(signals, now) {
     scanTrust,
     bgAgents = null,
     agentLastGrowth = null,
+    // 0489: claude's own status file ({status, waitingFor, statusTs}) and the
+    // main turn's state from the transcript. 0490: a pending tool permission
+    // request from the PermissionRequest hook. 0491: open tool calls.
+    claudeState = null,
+    mainTurnOpen = false,
+    turnEndTs = 0,
+    permissionPending = null,
+    openTools = null,
   } = signals || {};
 
   // 0180: the JSONL has no permission-prompt event, so when the connector
@@ -121,7 +160,48 @@ export function deriveStatus(signals, now) {
   let status;
   let reason;
   let approvalWaiting = false;
-  if (hookStatus != null) {
+  // 0489: true when the status came from claude's own file. Then no screen
+  // check and no text rule takes part, and STUCK is replaced by runningTool.
+  const fromClaudeFile = !!(claudeState && hasPty);
+  // busy with the main turn over means a background agent, workflow,
+  // teammate or cloud agent is live (claude's own rule). Set below.
+  let claudeBusyBehind = false;
+  if (fromClaudeFile) {
+    const cs = claudeState.status;
+    const turnRunning = cs === 'busy' || cs === 'waiting';
+    // The file changed to busy after the last turn ended: a new turn started
+    // before mc read its first record.
+    const busySinceTurnEnd = (claudeState.statusTs ?? 0) > (turnEndTs || 0);
+    if (cs === 'waiting') {
+      status = 'waiting';
+      reason = `claude-waiting:${claudeState.waitingFor || 'unknown'}`;
+    } else if (turnRunning && permissionPending) {
+      // 0490: claude is about to ask for a tool permission. The status file
+      // stays busy for these dialogs; the hook is the exact source.
+      status = 'waiting';
+      approvalWaiting = true;
+      reason = 'hook-permission-request';
+    } else if (turnRunning && hookStatus === 'waiting') {
+      // claude's own permission_prompt notice (arrives later than the hook).
+      status = 'waiting';
+      approvalWaiting = true;
+      reason = 'hook-permission-prompt';
+    } else if (turnRunning && mainTurnOpen && awaitingPrompt?.tool) {
+      // An open AskUserQuestion / ExitPlanMode call in the transcript.
+      status = 'waiting';
+      reason = 'tool-prompt';
+    } else if (cs === 'busy' && (mainTurnOpen || busySinceTurnEnd)) {
+      // The turn runs until claude's turn-end record, which comes after every
+      // Stop hook. mc's own Stop hook runs first, so hookStatus 'idle' here
+      // means the other Stop hooks are still running.
+      status = 'working';
+      reason = hookStatus === 'idle' ? 'claude-busy-stop-hooks' : 'claude-busy';
+    } else {
+      status = 'idle';
+      reason = cs === 'busy' ? 'claude-busy-turn-over' : `claude-${cs}`;
+      claudeBusyBehind = cs === 'busy' && now - (turnEndTs || 0) >= FILE_SETTLE_MS;
+    }
+  } else if (hookStatus != null) {
     if (hookStatus === 'waiting') {
       status = 'waiting';                       // permission_prompt confirmed
       reason = 'hook-waiting';
@@ -239,6 +319,9 @@ export function deriveStatus(signals, now) {
   // not countable, so report it as uncounted instead of inventing a number.
   // The card renders an uncounted-but-live chip as '?bg', never as '1bg'.
   if (bgCount === 0 && now - (lastSubHookTs || 0) < BG_SUB_ACTIVE_MS) bgCount = null;
+  // 0489: claude itself says background work is live (busy after its turn
+  // ended). When mc counted none, report it as live but uncounted.
+  if (bgCount === 0 && claudeBusyBehind) bgCount = null;
   const bgStatus = (bgCount === null || bgCount > 0) ? 'working' : null;
 
   // A slot whose claude is GONE must never report idle. #onExit sets
@@ -276,7 +359,10 @@ export function deriveStatus(signals, now) {
   // wedged. Suppress STUCK whenever fan-out is outstanding.
   const subagentsActive = pendingSubagents.size > 0;
   let stuckMin = 0;
-  const stuckEligible = !subagentsActive && status !== 'waiting' && status !== 'paused'
+  // 0491: with claude's own status file, a long tool call shows its facts
+  // (runningTool) instead of a STUCK guess. The rule below stays for the
+  // fallback path only.
+  const stuckEligible = !fromClaudeFile && !subagentsActive && status !== 'waiting' && status !== 'paused'
     && (hookStatus != null ? hookStatus === 'working' : connectorStatus === 'working');
   if (stuckEligible) {
     // An absent clock stays absent (NaN → not stuck); a 0 hookStatusTs is
@@ -303,5 +389,12 @@ export function deriveStatus(signals, now) {
     .map((a) => ({ label: `agent ${String(a.id).slice(0, 8)}`, type: 'agent', elapsedMs: now - a.lastGrowTs }));
   const activeSubagents = named.concat(extra);
 
-  return { status, approvalWaiting, stuckMin, bgCount, bgStatus, activeSubagents, reason };
+  // 0491: facts about the open tool call, only while the main turn runs.
+  const runningTool = fromClaudeFile && status === 'working'
+    ? runningToolOf(openTools, pendingSubagents, now) : null;
+
+  return {
+    status, approvalWaiting, stuckMin, bgCount, bgStatus, activeSubagents, reason, runningTool,
+    exact: fromClaudeFile,
+  };
 }

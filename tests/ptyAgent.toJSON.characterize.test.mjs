@@ -100,7 +100,10 @@ test('toJSON key set and order is pinned', (t) => {
     'claudeVersion', 'stateSince', 'turnCount', 'messageCount', 'lastEventTs',
     // 0483: shellJobs added on purpose — background shell jobs, after the
     // background-agent fields.
-    'stuckMin', 'bgCount', 'bgStatus', 'shellJobs', 'costCapUSD', 'capReached',
+    // 0489–0492: added on purpose — the permission-hook approval, the open
+    // tool call's facts, the unread mark, and which rule set the status.
+    'stuckMin', 'approvalWaiting', 'runningTool', 'unread', 'statusReason', 'statusExact',
+    'bgCount', 'bgStatus', 'shellJobs', 'costCapUSD', 'capReached',
     'apiErrorCount', 'lastApiErrorTs', 'tail', 'todos',
   ]);
 });

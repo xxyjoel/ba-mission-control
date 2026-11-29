@@ -49,6 +49,9 @@ function statusColor(status, theme, isApproval) {
 // findable even when the user is zoomed into another agent.
 function pendingApproval(agent) {
   if (agent.status !== 'waiting') return null;
+  // 0490: when the status came from claude's own file, approval comes only
+  // from the permission hook, never from reading claude's text.
+  if (agent.statusExact) return agent.approvalWaiting ? { kind: 'approval' } : null;
   const tail = agent.tail || [];
   for (let i = tail.length - 1; i >= 0; i--) {
     const l = tail[i];
@@ -68,7 +71,7 @@ function inkBorderStyle(borderStyle, focused) {
 }
 
 function cardBorderColor({ status, focused, ctxOver, ctxNear, approval, theme }) {
-  if (focused) return theme.accent;
+  if (focused) return theme.focus; // 0494: never a status color
   if (approval) return theme.red; // approval-pending wins over generic waiting/working
   if (status === 'error') return theme.red;
   if (ctxOver) return theme.red;
@@ -90,14 +93,14 @@ export default function Card({ agent, focused, threshold, warnPct, borderStyle, 
       <Box
         flexDirection="column"
         borderStyle={focused ? 'bold' : 'round'}
-        borderColor={focused ? theme.accent : theme.faint}
+        borderColor={focused ? theme.focus : theme.faint}
         paddingX={1}
         width="100%"
         height={11}
         overflow="hidden"
       >
         <Box>
-          <Text color={focused ? theme.accent : theme.dim}>[{agent.slot}] </Text>
+          <Text color={focused ? theme.focus : theme.dim}>[{agent.slot}] </Text>
           <Text color={theme.faint}>EMPTY</Text>
         </Box>
         <Box flexGrow={1} />
@@ -359,6 +362,7 @@ export default function Card({ agent, focused, threshold, warnPct, borderStyle, 
   const verdict = triageVerdict({
     status: agent.status, approval: !!approval, stuckMin: agent.stuckMin || 0,
     bgLive, jobCount, todoTotal, todoDone,
+    unread: !!agent.unread, runningTool: agent.runningTool || null,
   });
   const action = verdict.action;
   const actionColor = { red: theme.red, yellow: theme.yellow, green: theme.green }[verdict.tone] || theme.dim;
@@ -485,11 +489,11 @@ export default function Card({ agent, focused, threshold, warnPct, borderStyle, 
           attention). Color follows urgency: yellow near threshold, red
           when over. */}
       <Box>
-        <Text color={focused ? theme.accent : theme.dim}>[{agent.slot}] </Text>
+        <Text color={focused ? theme.focus : theme.dim}>[{agent.slot}] </Text>
         {/* nameStr is pre-truncated to fit (above) — plain one-line Text. The
             spacer pushes the status pill to the right edge; nothing here can
             wrap because the widths were budgeted exactly. */}
-        <Text color={focused ? theme.accent : theme.fg}>{nameStr}</Text>
+        <Text color={focused ? theme.focus : theme.fg}>{nameStr}</Text>
         <Box flexGrow={1} />
         <Text color={sCol}>{statusGlyph} {statusWord}</Text>
         {showCtxChip && (
