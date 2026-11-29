@@ -13,8 +13,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Older claude versions fall back to the previous rules.
 - A long tool call shows its facts, such as `Bash · 8m of 10m`, instead of
   `STUCK`. It is flagged only when it runs 30 s past its own time limit.
-- The highlighted card has its own color in every theme. On BlueArch it was
-  teal, like a WORKING card; it is now a soft violet.
+- The selected card's border is now white in every theme. On BlueArch it was
+  teal, like a WORKING card. All other colors are unchanged.
 
 ### Added
 - `new reply · read it →`: a finished turn stays marked until you open the
