@@ -123,8 +123,8 @@ export default function FleetLog({ log, focusedId, theme, maxLines = 12, mode = 
       <Box flexDirection="column">
         {rows.map((l, i) => {
           const focused = l.agentId === focusedId;
-          const slotCol = focused ? theme.accent : l.agentId ? theme.dim : theme.faint;
-          const nameCol = focused ? theme.accent : theme.dim;
+          const slotCol = focused ? theme.focus : l.agentId ? theme.dim : theme.faint;
+          const nameCol = focused ? theme.focus : theme.dim;
           const slotTxt = '[' + String(l.slot ?? '?').padStart(2, ' ') + ']';
           // 0024/0026: grapheme-safe pad (never split a multi-byte name) and a
           // '—' fallback to match Card.jsx (not the literal 'unknown').

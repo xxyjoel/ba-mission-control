@@ -10,8 +10,31 @@ import { SETTINGS_SCHEMA } from '../tui/lib/settings.js';
 
 const KEYS = [
   'bg', 'fg', 'dim', 'faint', 'red', 'green', 'yellow',
-  'blue', 'magenta', 'cyan', 'white', 'accent', 'brBlue',
+  'blue', 'magenta', 'cyan', 'white', 'accent', 'brBlue', 'focus',
 ];
+
+// WCAG relative luminance and contrast ratio of two #rrggbb colors.
+const lum = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => {
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+// 0494: the highlighted card must not look like a status. On BlueArch the old
+// focus color (accent #19D4D4) and WORKING's cyan (#56b6c2) were both teal.
+test('focus color differs from every status color and is readable on bg', () => {
+  for (const [name, t] of Object.entries(THEMES)) {
+    for (const key of ['cyan', 'accent', 'yellow', 'green', 'red', 'faint']) {
+      assert.notEqual(t.focus.toLowerCase(), t[key].toLowerCase(), `theme "${name}": focus equals ${key}`);
+    }
+    // 3:1 is the WCAG minimum for borders and other non-text marks.
+    assert.ok(contrast(t.focus, t.bg) >= 3, `theme "${name}": focus contrast ${contrast(t.focus, t.bg).toFixed(2)} < 3`);
+  }
+});
 
 test('every theme defines all color tokens as hex strings', () => {
   for (const [name, theme] of Object.entries(THEMES)) {

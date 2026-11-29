@@ -68,7 +68,7 @@ function inkBorderStyle(borderStyle, focused) {
 }
 
 function cardBorderColor({ status, focused, ctxOver, ctxNear, approval, theme }) {
-  if (focused) return theme.accent;
+  if (focused) return theme.focus; // 0494: never a status color
   if (approval) return theme.red; // approval-pending wins over generic waiting/working
   if (status === 'error') return theme.red;
   if (ctxOver) return theme.red;
@@ -90,14 +90,14 @@ export default function Card({ agent, focused, threshold, warnPct, borderStyle, 
       <Box
         flexDirection="column"
         borderStyle={focused ? 'bold' : 'round'}
-        borderColor={focused ? theme.accent : theme.faint}
+        borderColor={focused ? theme.focus : theme.faint}
         paddingX={1}
         width="100%"
         height={11}
         overflow="hidden"
       >
         <Box>
-          <Text color={focused ? theme.accent : theme.dim}>[{agent.slot}] </Text>
+          <Text color={focused ? theme.focus : theme.dim}>[{agent.slot}] </Text>
           <Text color={theme.faint}>EMPTY</Text>
         </Box>
         <Box flexGrow={1} />
@@ -485,11 +485,11 @@ export default function Card({ agent, focused, threshold, warnPct, borderStyle, 
           attention). Color follows urgency: yellow near threshold, red
           when over. */}
       <Box>
-        <Text color={focused ? theme.accent : theme.dim}>[{agent.slot}] </Text>
+        <Text color={focused ? theme.focus : theme.dim}>[{agent.slot}] </Text>
         {/* nameStr is pre-truncated to fit (above) — plain one-line Text. The
             spacer pushes the status pill to the right edge; nothing here can
             wrap because the widths were budgeted exactly. */}
-        <Text color={focused ? theme.accent : theme.fg}>{nameStr}</Text>
+        <Text color={focused ? theme.focus : theme.fg}>{nameStr}</Text>
         <Box flexGrow={1} />
         <Text color={sCol}>{statusGlyph} {statusWord}</Text>
         {showCtxChip && (
