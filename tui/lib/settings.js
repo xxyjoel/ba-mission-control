@@ -37,6 +37,14 @@ export const SETTINGS_DEFAULTS = {
   // bumping it forces slots 11+ to be reached via arrow nav or `:goto N`.
   // Applied at Fleet construction — change requires an mc restart.
   maxSlots: 10,
+  // 0499: 'grid' (cards in a grid, the fleet log below, ↵ zooms) or 'side'
+  // (cards in a column on the left, the selected session live on the right).
+  // Under 115 columns or 24 rows the side layout falls back to the grid.
+  layout: 'grid',
+  // 0503: the side layout's power column (Wattchdog's Mac power and battery,
+  // each session's CPU, memory and estimated watts). 'on' draws it when the
+  // terminal is at least 180 columns wide; 'off' never does.
+  powerColumn: 'on',
   showFleetLog: true,
   fleetLogLines: 10,
   // 'narrative' (default) filters the fleet log to assistant text + errors
@@ -187,6 +195,7 @@ export const SETTINGS_SCHEMA = [
     { key: 'defaultPermission', label: 'Default permission mode', kind: 'cycle', options: ['default', 'acceptEdits', 'auto', 'plan', 'dontAsk', 'bypassPermissions'], desc: 'Default for new sessions only — change a live session via :perm <mode>. bypassPermissions removes all guardrails.' },
   ]},
   { id: 'layout', title: 'LAYOUT', items: [
+    { key: 'layout',        label: 'Layout',           kind: 'cycle',  options: ['grid', 'side'], desc: 'grid: cards in a grid, the fleet log below, ↵ zooms. side: cards on the left, the selected session live on the right; ↵ types into it, Ctrl+Q steps back, Tab shows details. Needs 115×24 or more; smaller terminals get the grid. Changing it resizes every session once.' },
     { key: 'maxSlots',      label: 'Maximum live sessions', kind: 'number', min: 1, max: 64, step: 1, unit: ' slots', desc: 'Applies live. Bumping above 10 requires arrow nav or :goto N for slots 11+. Shrinking is limited to above your highest active session.' },
     { key: 'density',       label: 'Density',          kind: 'cycle',  options: ['compact', 'regular', 'spacious'] },
     { key: 'gridCols',      label: 'Grid columns',     kind: 'cycle',  options: [3, 4, 5] },
@@ -197,6 +206,7 @@ export const SETTINGS_SCHEMA = [
     { key: 'fleetLogMode',  label: 'Fleet log content', kind: 'cycle',  options: ['all', 'narrative'], desc: 'narrative: only assistant text + errors (skip bash/tools/sys). Shift+L cycles live.' },
     { key: 'cardShowTools', label: 'Card tail: show tool events',  kind: 'toggle', desc: 'Off (default): cards show user/asst/note only. Tools still visible in zoom.' },
     { key: 'hideClaudeUpdateBanner', label: 'Hide claude update banner in zoom', kind: 'toggle', desc: 'On (default): lift claude\'s own "update available" banner out of the zoom body and show it as a discrete chip on the right of the header.' },
+    { key: 'powerColumn',   label: 'Side layout: power column', kind: 'cycle', options: ['on', 'off'], desc: 'on: a third column with the Mac\'s power and battery (from Wattchdog, when it runs) and each session\'s CPU, memory and estimated watts. Needs 180 columns or more. Changing it resizes every session once.' },
   ]},
   { id: 'colors', title: 'COLORS', items: [
     { key: 'theme', label: 'Color theme', kind: 'cycle',

@@ -94,11 +94,12 @@ test('I6: Help at 80×24 stays windowed and no longer lists the retired zoom sla
   assert.doesNotMatch(frame, /\/kill · \/quit/, 'stale zoom-composer slash rows are gone');
 });
 
-test('I8: the header shows the real package version, not the hard-coded v0.2.0', async () => {
+test('I8: the dashboard shows the real package version, not the hard-coded v0.2.0', async () => {
+  // 0502: the version moved from the one-line header to the dashboard (D).
   const { readFileSync } = await import('node:fs');
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  const { frame } = await scenario({ cols: 120, rows: 40, keys: [] });
-  assert.ok(frame.includes(pkg.version), `header should carry ${pkg.version}:\n${frame.split('\n')[0]}`);
+  const { frame } = await scenario({ cols: 120, rows: 40, keys: ['D'] });
+  assert.ok(frame.includes(pkg.version), `dashboard should carry ${pkg.version}:\n${frame.split('\n')[0]}`);
   assert.ok(!frame.includes('v0.2.0'), 'the stale default must be gone');
 });
 

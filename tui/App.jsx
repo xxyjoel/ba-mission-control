@@ -14,7 +14,7 @@ import { homedir } from 'node:os';
 import { join, resolve as pathResolve } from 'node:path';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 
-import Header   from './Header.jsx';
+import Header, { FleetInfo } from './Header.jsx';
 import Aggregate from './Aggregate.jsx';
 import Card     from './Card.jsx';
 import FleetLog, { deriveFleetLog } from './FleetLog.jsx';
@@ -41,7 +41,15 @@ import { probeAll, saveModelCache, applyCacheToCatalog, getClaudeVersion, autoPr
 import { loadSettings, saveSettings, FLEET_LOG_LINES_MAX } from './lib/settings.js';
 import { nextLaunchSlot } from './lib/slots.js';
 import { computeGridLayout, chunkRows, MAX_TOAST_ROWS } from './lib/gridLayout.js';
-import { zoomBodyDims, zoomModalWidth } from './lib/zoomGeometry.js';
+import { zoomModalWidth } from './lib/zoomGeometry.js';
+import { fleetViewportDims, sideActive, sideBodyH, sidePaneW, sidePtyDims, sideListWindow, sidePowerOn, SIDE_POWER_W } from './lib/sideLayout.js';
+import SideList from './side/SideList.jsx';
+import SidePane from './side/SidePane.jsx';
+import { ProcWatch, SCAN_EVERY_MS } from '../server/procTree.mjs';
+import { readWattchdog, wattchdogState, terminalAppName, WATTCHDOG_READ_EVERY_MS } from '../server/wattchdog.mjs';
+import PowerColumn from './side/PowerColumn.jsx';
+import { pushPowerSample } from './side/powerModel.js';
+import { orphanConfirmParts } from './side/detailsLines.js';
 import { normalizeTypedText } from './lib/typedText.js';
 import { CostStore } from './lib/costStore.js';
 import { syncFromSnapshot, getResumeRecord, listOpenResumeRecords, clearResumeRecord, listHistory, setQuitMode } from './lib/sessionStore.js';
@@ -56,13 +64,14 @@ import { dlog } from './lib/debugLog.js';
 import { postSlack } from './lib/slack.js';
 import { listRecentRepos } from '../server/repos.mjs';
 import { claudeSessionPath } from '../server/sessionFileTailer.mjs';
+import { gitChangeSummary } from '../server/gitChanges.mjs';
 import { findTranscriptPath as findCursorTranscriptPath } from '../server/providers/cursor/transcriptTailer.mjs';
 import { getConfigDir, isSandboxed } from './lib/configDir.js';
 import { isDebugKeysActive, setDebugKeysActive, clearDebugKeysLog, DEBUG_KEYS_PATH } from './lib/debugKeys.js';
 import { appendMemoryNote, readProjectMemory, injectMemoryIntoPrompt, memoryPathFor } from './lib/projectMemory.js';
 import { isPluginEnabled } from './lib/plugins.js';
 import { listIssuesForCwd } from './lib/tasks.js';
-import { fmtClock, fmtDuration, fmtMoney, fmtMoneyMeasured, humanize } from './lib/format.js';
+import { fmtClock, fmtDuration, fmtMoney, fmtMoneyMeasured, humanize, trunc } from './lib/format.js';
 import { resolveKillTarget } from './lib/killTarget.js';
 import { wireCursorUsageSync } from './lib/cursorUsage.js';
 
@@ -186,6 +195,13 @@ const IDLE_TICK_MS = 3000;
 const sigReplacer = (k, v) => {
   if (k === 'procCpu' && typeof v === 'number') return Math.round(v);
   if (k === 'procMemKb' && typeof v === 'number') return Math.round(v / 1024);
+  // 0505: the edits list can hold thousands of lines of code. A new edit
+  // always changes its count or its newest entry, so sign it by those: the
+  // signature stays small, and is built on every fleet change.
+  if (k === 'edits' && Array.isArray(v)) {
+    const e = v[v.length - 1];
+    return `${v.length}:${e?.ts ?? ''}:${e?.file ?? ''}:${e?.added ?? ''}:${e?.removed ?? ''}`;
+  }
   return v;
 };
 export const snapshotSig = (snap) => JSON.stringify(snap ? { ...snap, now: 0 } : null, sigReplacer);
@@ -200,6 +216,13 @@ const clockStamp = (active, ms = Date.now()) => (active ? ms : Math.floor(ms / 6
 // the pre-resize copy in the scrollback. 250ms is below the threshold where a
 // deliberate resize feels unresponsive and well above a drag's event spacing.
 const VIEWPORT_SETTLE_MS = 250;
+// 0499: how long the side panel must show a session before its new reply
+// counts as read. Moving the selection past a card does not clear it.
+const SIDE_SEEN_MS = 2000;
+// 0505: the git row. Read GIT_DELAY_MS after a session's details or changes
+// tab comes on screen (or after its next edit), then every GIT_EVERY_MS.
+const GIT_DELAY_MS = 400;
+const GIT_EVERY_MS = 10_000;
 
 // Height budget for the full-screen overlays (zoom, shell). The frame is:
 //   wrapper paddingY (2) + overlay body + FeedbackStrip (1 header +
@@ -263,6 +286,28 @@ export default function App({
 
   const [focusedSlot, setFocusedSlot] = useState(1);
   const [modal, setModal] = useState(null);  // null | 'help' | 'bcast' | 'new' | 'settings' | 'zoom' | 'shell' | 'login'
+  // 0499: side-panel layout. 'list': keys move the selection and the right
+  // pane shows the selected session read-only. 'session': every key goes to
+  // that session's claude (Ctrl+Q steps back). sideTab: the right pane's tab.
+  const [sideMode, setSideMode] = useState('list');
+  const [sideTab, setSideTab] = useState('session');
+  // 0505: sideMode 'read' — stepped into the changes tab to read the diff.
+  // changesView: the session stepped into, and its file and scroll.
+  // changesMeasureRef: the counts the last draw used (the keys clamp by it).
+  // gitSummary: the git row, kept with the session and folder it was read for.
+  const [changesView, setChangesView] = useState({ id: null, file: 0, filePath: null, scroll: 0 });
+  const changesMeasureRef = useRef(null);
+  const [gitSummary, setGitSummary] = useState(null);
+  // 0500: the last process/port scan ({ bySlot, ports, orphans }) while the
+  // side panel is on, and an orphan-port stop waiting for y / n.
+  const [procScan, setProcScan] = useState(null);
+  const [orphanConfirm, setOrphanConfirm] = useState(null);
+  const procWatchRef = useRef(null);
+  // 0503: the power column — Wattchdog's last snapshot ({data, mtimeMs}) and
+  // each session's CPU / memory history from the process scans.
+  const [wattchdog, setWattchdog] = useState(null);
+  const [powerHist, setPowerHist] = useState(() => new Map());
+  const termAppRef = useRef(terminalAppName());
   const [helpView, setHelpView] = useState('main'); // which section Help should highlight
   const [newSlot, setNewSlot] = useState(null);
   const [zoomedId, setZoomedId] = useState(null);
@@ -454,10 +499,13 @@ export default function App({
   useEffect(() => {
     if (typeof fleet?.setViewport !== 'function') return;
     const t = setTimeout(() => {
-      try { fleet.setViewport(zoomBodyDims(termSize.cols, termSize.rows)); } catch {}
+      // 0499: the side layout sizes every PTY to its pane (one size per
+      // terminal size and layout, so moving the selection never resizes).
+      // 0503: the power column narrows the pane, so its setting is an input.
+      try { fleet.setViewport(fleetViewportDims(settings.layout, termSize.cols, termSize.rows, settings.powerColumn)); } catch {}
     }, VIEWPORT_SETTLE_MS);
     return () => clearTimeout(t);
-  }, [fleet, termSize.cols, termSize.rows]);
+  }, [fleet, termSize.cols, termSize.rows, settings.layout, settings.powerColumn]);
 
   // 0478: a resize left rows of the old frame on screen — a second status bar,
   // card edges at the top. Ink draws each frame with cursor moves relative to
@@ -904,6 +952,9 @@ export default function App({
   };
 
   const focusedAgent = agents.find(a => a.slot === focusedSlot) || agents[0];
+  // 0499: is the side panel drawn now? The setting, AND a terminal big enough.
+  const sideOn = sideActive(settings.layout, termSize.cols, termSize.rows);
+  const sideSelected = sideOn && focusedAgent && focusedAgent.status !== 'empty' ? focusedAgent : null;
   // For zoom we MUST pass the live Agent / PtyAgent instance, not the
   // toJSON snapshot in `agents`. PtyPane duck-types on
   // agent.attachZoomView === 'function'; a plain snapshot object has no
@@ -939,6 +990,113 @@ export default function App({
     fleet.markSeen?.(zoomShowingId);
     return () => { fleet.markSeen?.(zoomShowingId); };
   }, [zoomShowingId, zoomedUnread]);
+
+  // 0499: the side panel shows the selected session live. A new reply counts
+  // as read once it has been on screen SIDE_SEEN_MS (moving the selection past
+  // a card does not clear it), or at once when the user steps in to type.
+  const sideShowingId = sideSelected && !modal && sideTab === 'session' ? sideSelected.id : null;
+  const sideUnread = !!sideSelected?.unread;
+  useEffect(() => {
+    if (!sideShowingId) return undefined;
+    if (sideMode === 'session') {
+      fleet.markSeen?.(sideShowingId);
+      return () => { fleet.markSeen?.(sideShowingId); };
+    }
+    if (!sideUnread) return undefined;
+    const t = setTimeout(() => fleet.markSeen?.(sideShowingId), SIDE_SEEN_MS);
+    return () => clearTimeout(t);
+  }, [sideShowingId, sideUnread, sideMode]);
+
+  // 0500: scan processes and listening ports every SCAN_EVERY_MS, only while
+  // the side panel is drawn (idle cost, 0470). ProcWatch keeps its memory of
+  // which slot a port came from across scans — that is how orphans are found.
+  useEffect(() => {
+    if (!sideOn || typeof fleet?.claudePids !== 'function') { setProcScan(null); setOrphanConfirm(null); return undefined; }
+    if (!procWatchRef.current) procWatchRef.current = new ProcWatch();
+    let stopped = false;
+    let inflight = false;
+    const scan = () => {
+      if (inflight) return;
+      inflight = true;
+      procWatchRef.current.scan(fleet.claudePids())
+        .then((r) => { if (!stopped) setProcScan(r); })
+        .catch(() => {})
+        .finally(() => { inflight = false; });
+    };
+    scan();
+    const t = setInterval(scan, SCAN_EVERY_MS);
+    return () => { stopped = true; clearInterval(t); };
+  }, [sideOn, fleet]);
+
+  // 0503: one CPU / memory sample per session from each process scan.
+  useEffect(() => {
+    if (!procScan) { setPowerHist(new Map()); return; }
+    setPowerHist(prev => pushPowerSample(prev, procScan, agents));
+  }, [procScan]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 0503: read Wattchdog's snapshot every WATTCHDOG_READ_EVERY_MS, only while
+  // the power column is drawn. readWattchdog stats the file and parses it
+  // only when it changed.
+  const powerDrawn = sideOn && !modal && sidePowerOn(settings.powerColumn, termSize.cols);
+  useEffect(() => {
+    if (!powerDrawn) { setWattchdog(null); return undefined; }
+    let stopped = false;
+    let inflight = false;
+    let last = null;
+    const read = () => {
+      if (inflight) return;
+      inflight = true;
+      readWattchdog(last)
+        .then((r) => { if (stopped) return; if (r !== last) { last = r; setWattchdog(r); } })
+        .catch(() => {})
+        .finally(() => { inflight = false; });
+    };
+    read();
+    const t = setInterval(read, WATTCHDOG_READ_EVERY_MS);
+    return () => { stopped = true; clearInterval(t); };
+  }, [powerDrawn]);
+
+  const stopOrphan = (o) => {
+    setOrphanConfirm(null);
+    procWatchRef.current?.stop(o).then((r) => {
+      if (r.ok) pushToast(`stopped ${trunc(humanize(o.name), 16)} (pid ${o.pid}) on :${o.port}`, 'ok');
+      else pushToast(`not stopped: ${trunc(humanize(String(r.reason)), 80)}`, 'warn');
+      return procWatchRef.current?.scan(fleet.claudePids());
+    }).then((r) => { if (r) setProcScan(r); }).catch(() => {});
+  };
+
+  // 0499: session mode needs a session on screen. If the terminal shrinks
+  // below the side panel's size, or the selected session goes away, step
+  // back to list mode — otherwise App would keep ignoring every key.
+  // 0505: read mode the same, and also when the selection lands on another
+  // session (the card read went away and the focus slid on) or the tab moved.
+  useEffect(() => {
+    if (sideMode === 'session' && (!sideOn || !sideSelected)) setSideMode('list');
+    if (sideMode === 'read' && (!sideOn || !sideSelected || sideSelected.id !== changesView.id || sideTab !== 'changes')) setSideMode('list');
+  }, [sideMode, sideOn, sideSelected, changesView.id, sideTab]);
+
+  // 0505: the git row on the details and changes tabs. git runs only while
+  // one of them shows a session: GIT_DELAY_MS after it comes on screen or
+  // after a new edit (fast ↑↓ through cards starts nothing), then every
+  // GIT_EVERY_MS. A result that comes back for another session is dropped.
+  const gitTarget = sideSelected && !modal && (sideTab === 'changes' || sideTab === 'details') ? sideSelected : null;
+  const gitKey = gitTarget ? `${gitTarget.id}\0${gitTarget.cwd || ''}` : null;
+  const gitEdits = gitTarget?.edits;
+  const gitEditSig = Array.isArray(gitEdits) ? `${gitEdits.length}:${gitEdits[gitEdits.length - 1]?.ts ?? ''}` : '';
+  useEffect(() => {
+    if (!gitKey) return undefined;
+    const cwd = gitKey.slice(gitKey.indexOf('\0') + 1);
+    let stopped = false;
+    const read = () => {
+      gitChangeSummary(cwd)
+        .then((r) => { if (!stopped) setGitSummary({ key: gitKey, result: r }); })
+        .catch(() => {});
+    };
+    const first = setTimeout(read, GIT_DELAY_MS);
+    const every = setInterval(read, GIT_EVERY_MS);
+    return () => { stopped = true; clearTimeout(first); clearInterval(every); };
+  }, [gitKey, gitEditSig]);
+  const gitShown = gitSummary && gitSummary.key === gitKey ? gitSummary.result : null;
 
   // If the focused slot is empty (e.g., the user just killed it) and
   // there's another live agent, slide focus to the nearest live one so
@@ -1811,7 +1969,7 @@ export default function App({
         const u = readUsage();
         setUsage(u);
         if (!u) {
-          pushToast(`no usage data — claude hasn't written ~/.claude/abtop-rate-limits.json yet`, 'warn');
+          pushToast(`no usage data — ~/.claude/abtop-rate-limits.json is missing (the abtop status-line script writes it)`, 'warn');
           return null;
         }
         const five = u.fiveHour?.usedPct;
@@ -1879,6 +2037,44 @@ export default function App({
 
   // ── Hotkeys ─────────────────────────────────────────────
   useInput((input, key) => {
+    // 0499: side panel, session mode — every key belongs to claude. PtyPane is
+    // the handler (Ink fans input to every useInput); Ctrl+Q there steps back.
+    if (sideOn && sideMode === 'session' && !modal) return;
+
+    // 0505: side panel, read mode — stepped into the changes tab. Only the
+    // reading keys work. Every other key is ignored, so Esc can't open
+    // settings, q can't quit and a digit can't jump to a card mid-read.
+    // (Ctrl+C still quits: Ink handles it before any handler.)
+    if (sideOn && sideMode === 'read' && !modal) {
+      if (key.escape || (key.ctrl && input === 'q')) { setSideMode('list'); return; }
+      const m = changesMeasureRef.current || {};
+      const page = Math.max(1, m.page || 1);
+      const maxScroll = Math.max(0, (m.total || 0) - page);
+      const scrollBy = (d) => setChangesView(v => ({ ...v, scroll: Math.max(0, Math.min(maxScroll, (v.scroll | 0) + d)) }));
+      // From the file on screen (m.file), kept by path: a new edit to another
+      // file reorders the list, and the view stays on its file.
+      const fileBy = (d) => {
+        const idx = Math.max(0, Math.min(Math.max(0, (m.files || 0) - 1), (m.file | 0) + d));
+        if (idx === (m.file | 0)) return;
+        setChangesView(v => ({ ...v, file: idx, filePath: m.paths?.[idx] ?? null, scroll: 0 }));
+      };
+      const vim = settings.vimKeys;
+      if (key.upArrow || (vim && input === 'k')) scrollBy(-1);
+      else if (key.downArrow || (vim && input === 'j')) scrollBy(1);
+      else if (key.pageUp) scrollBy(-page);
+      else if (key.pageDown || input === ' ') scrollBy(page);
+      else if (key.leftArrow || (vim && input === 'h')) fileBy(-1);
+      else if (key.rightArrow || (vim && input === 'l')) fileBy(1);
+      return;
+    }
+
+    // 0500: an orphan-port stop is waiting for an answer. Only y stops it.
+    if (orphanConfirm) {
+      if (input === 'y' || input === 'Y') stopOrphan(orphanConfirm);
+      else if (input === 'n' || input === 'N' || key.escape) setOrphanConfirm(null);
+      return;
+    }
+
     // Command-bar input mode takes priority over everything else, including
     // modal hotkeys, because the user is actively typing.
     if (cmdMode !== 'normal') {
@@ -1922,6 +2118,51 @@ export default function App({
     if (modal === 'shell' && key.ctrl && input === 'q') { setModal(null); return; }
 
     if (modal) return;  // modal owns its own keys
+
+    // 0499: side panel, list mode. Tab switches the right pane (Shift+Tab
+    // still cycles the permission mode below); the selection moves through
+    // one column; ↵ steps into the selected session.
+    if (sideOn) {
+      if (key.tab && !key.shift) {
+        // 0505: three tabs now: session → details → changes → session.
+        setSideTab(t => (t === 'session' ? 'details' : t === 'details' ? 'changes' : 'session'));
+        return;
+      }
+      // 0500: x asks to stop the first orphan port (the details tab lists them).
+      if (input === 'x') {
+        const o = procScan?.orphans?.[0];
+        if (o) setOrphanConfirm(o);
+        else pushToast(procScan ? 'no orphan ports' : 'the port scan has not run yet', 'info');
+        return;
+      }
+      const vis = agents.filter(a => a.status !== 'empty');
+      if (vis.length > 0) {
+        const cur = Math.max(0, vis.findIndex(a => a.slot === focusedSlot));
+        const prev = key.upArrow || key.leftArrow || (settings.vimKeys && (input === 'k' || input === 'h'));
+        const next = key.downArrow || key.rightArrow || (settings.vimKeys && (input === 'j' || input === 'l'));
+        // Only a real move returns, as in the grid: a no-op k must not
+        // shadow the keys below.
+        if (prev && cur > 0) { setFocusedSlot(vis[cur - 1].slot); return; }
+        if (next && cur < vis.length - 1) { setFocusedSlot(vis[cur + 1].slot); return; }
+        if (input === '[' || input === ']') {
+          const win = sideListWindow({ bodyH: sideBodyH(termSize.rows, toasts.length), count: vis.length, selectedIndex: cur });
+          const target = input === ']' ? Math.min(vis.length - 1, win.end) : Math.max(0, win.start - win.perPage);
+          if (target !== cur) setFocusedSlot(vis[target].slot);
+          return;
+        }
+      }
+      if (key.return && sideSelected) {
+        // 0505: ↵ on the changes tab steps in to read, not to type.
+        if (sideTab === 'changes') {
+          setChangesView({ id: sideSelected.id, file: 0, filePath: null, scroll: 0 });
+          setSideMode('read');
+          return;
+        }
+        setSideTab('session');
+        setSideMode('session');
+        return;
+      }
+    }
 
     // Shift+Tab — cycle the focused session through the three core dev
     // modes (plan → auto → acceptEdits → plan). Mirrors Claude Code's
@@ -2464,6 +2705,13 @@ export default function App({
 
   // One element instance shared by every render branch below.
   const feedbackStrip = <FeedbackStrip toasts={toasts} theme={theme} />;
+  // 0502: the one-line header (grid and side). What it dropped is on the
+  // dashboard (FleetInfo + Aggregate, below).
+  const headerRow = (
+    <Header agents={agents} nowStr={nowStr} theme={theme} width={termCols}
+      orphanPorts={procScan?.orphans?.length || 0}
+      usage={usage} fmtReset={fmtReset} weekCost={weekCost} subscriptions={headerSubscriptions} />
+  );
 
 
   // Status-bar wrapper — passes command-bar state through so the bar can
@@ -2477,6 +2725,7 @@ export default function App({
       filterActive={filterActive}
       theme={theme}
       cols={termSize.cols}
+      tab={sideTab}
     />
   );
 
@@ -2497,7 +2746,7 @@ export default function App({
   if (modal === 'help') {
     return (
       <Box flexDirection="column" width={termCols} height={termRows} overflow="hidden">
-        <Box flexShrink={0} paddingX={2} paddingY={1}><Help onClose={() => setModal(null)} theme={theme} width={modalWidth(64, 110)} view={helpView} /></Box>
+        <Box flexShrink={0} paddingX={2} paddingY={1}><Help onClose={() => setModal(null)} theme={theme} width={modalWidth(64, 110)} view={sideOn ? 'side' : helpView} /></Box>
         <Box flexGrow={1} />
         {feedbackStrip}
         {renderStatusBar('normal')}
@@ -2553,6 +2802,11 @@ export default function App({
   if (modal === 'dash') {
     return (
       <Box flexDirection="column" width={termCols} height={termRows} overflow="hidden">
+        {/* 0502: what left the header lives here: version, session time,
+            sign-in, ctx-over count, status, then tokens, session cost, the
+            week bar, plan, the activity graph and background sessions. */}
+        <FleetInfo agents={agents} threshold={threshold} sessionStr={sessionStr} theme={theme} auth={auth} version={VERSION} subscriptions={headerSubscriptions} />
+        <Aggregate agents={agents} fleetTpm={fleetTpm} aggSpark={aggSpark} theme={theme} usage={usage} fmtReset={fmtReset} weekCost={weekCost} background={snapshot.background} providers={headerSubscriptions} cursorUsageSync={!!settings.cursorUsageSync} />
         <Box flexShrink={0} paddingX={2} paddingY={1}>
           <Dashboard
             agents={agents}
@@ -2564,7 +2818,15 @@ export default function App({
             initialSlot={focusedSlot}
             onClose={() => setModal(null)}
             onFocus={(slot) => setFocusedSlot(slot)}
-            onZoom={(id) => { setZoomedId(id); setModal('zoom'); }}
+            onZoom={(id) => {
+              // 0499: in the side panel, "zoom" is stepping into the session.
+              const target = sideOn ? agents.find(x => x.id === id) : null;
+              if (target) {
+                setFocusedSlot(target.slot); setSideTab('session'); setSideMode('session'); setModal(null);
+                return;
+              }
+              setZoomedId(id); setModal('zoom');
+            }}
             width={modalWidth(90, 200)}
           />
         </Box>
@@ -2745,10 +3007,93 @@ export default function App({
     );
   }
 
+  // 0499: side-panel layout — the card column on the left, the selected
+  // session (or its details) on the right. Same header, aggregate, feedback
+  // strip and status bar as the grid; the body is sized by tui/lib/sideLayout.js
+  // so the frame can never grow past the terminal (0388/0408).
+  if (sideOn) {
+    const bodyH = sideBodyH(termRows, toasts.length);
+    // 0503: the power column, when the setting is on and the terminal is wide.
+    const powerOn = sidePowerOn(settings.powerColumn, termCols);
+    const paneW = sidePaneW(termCols, powerOn);
+    const ptyDims = sidePtyDims(termCols, termRows, powerOn);
+    const liveSelected = sideSelected ? (fleet.agentById?.(sideSelected.id) || null) : null;
+    return (
+      <Box flexDirection="column" width={termCols} height={termRows} overflow="hidden">
+        {headerRow}
+        <Box height={bodyH} flexShrink={0} overflow="hidden">
+          <SideList
+            agents={visibleAgents}
+            selectedSlot={focusedSlot}
+            theme={theme}
+            bodyH={bodyH}
+            threshold={threshold}
+            warnPct={settings.warnPct}
+            dim={sideMode !== 'list'}
+            filterMatches={filterMatches}
+            portsBySlot={procScan?.ports || {}}
+          />
+          <Box width={1} flexShrink={0} />
+          <SidePane
+            agent={sideSelected}
+            liveAgent={liveSelected}
+            mode={sideMode}
+            tab={sideTab}
+            width={paneW}
+            height={bodyH}
+            ptyCols={ptyDims.cols}
+            ptyRows={ptyDims.rows}
+            theme={theme}
+            hideUpdateBanner={settings.hideClaudeUpdateBanner !== false}
+            onExitSession={() => setSideMode('list')}
+            git={gitShown}
+            changesView={changesView}
+            onChangesMeasure={(r) => { changesMeasureRef.current = r; }}
+            proc={procScan && sideSelected ? {
+              processes: procScan.bySlot[sideSelected.slot] || [],
+              running: Object.hasOwn(procScan.bySlot, sideSelected.slot),
+            } : null}
+            orphans={procScan?.orphans || []}
+          />
+          {powerOn && (
+            <>
+              <Box width={1} flexShrink={0} />
+              <PowerColumn
+                width={SIDE_POWER_W}
+                height={bodyH}
+                theme={theme}
+                wd={wattchdog?.data || null}
+                wdState={wattchdogState(wattchdog?.data, Date.now())}
+                agents={agents}
+                selectedId={sideSelected?.id || null}
+                scan={procScan}
+                hist={powerHist}
+                termApp={termAppRef.current}
+              />
+            </>
+          )}
+        </Box>
+        {feedbackStrip}
+        {orphanConfirm ? (
+          // 0500: the full question before a destructive action, in place of
+          // the status bar (one row, like it).
+          <Box paddingX={1} height={1} overflow="hidden">
+            <Text wrap="truncate">
+              {orphanConfirmParts(orphanConfirm).map((p, i) => (
+                p.tone === 'badge'
+                  ? <Text key={i} backgroundColor={theme.yellow} color={theme.bg}>{p.text}</Text>
+                  : <Text key={i} color={theme[p.tone] || theme.fg}>{p.text}</Text>
+              ))}
+            </Text>
+          </Box>
+        ) : renderStatusBar(sideMode === 'session' || sideMode === 'read' ? sideMode : 'list', sideSelected)}
+      </Box>
+    );
+  }
+
   return (
     <Box flexDirection="column" width={termCols} height={termRows} overflow="hidden">
-      <Header agents={agents} threshold={threshold} nowStr={nowStr} sessionStr={sessionStr} theme={theme} auth={auth} version={VERSION} subscriptions={headerSubscriptions} />
-      <Aggregate agents={agents} fleetTpm={fleetTpm} aggSpark={aggSpark} theme={theme} usage={usage} fmtReset={fmtReset} weekCost={weekCost} background={snapshot.background} providers={headerSubscriptions} cursorUsageSync={!!settings.cursorUsageSync} />
+      {headerRow}
 
       {/* Grid of cards — empty slots are hidden; live cards autosize to
           fill the row. Filter pass dims non-matching slots. */}

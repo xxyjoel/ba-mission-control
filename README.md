@@ -162,7 +162,7 @@ done (green) card.
   [mc] auth · you@example.com · max plan · claude.ai
   ```
 
-  The same info shows as a chip in the top-right of the header strip and
+  The same info shows on the dashboard (`D`) and
   can be re-probed at any time with `:whoami` (alias `:auth`). If the
   banner says `not signed in`, quit and run `claude auth login`.
 - `git` on `$PATH`
@@ -225,7 +225,7 @@ right-aligned (`4% 182M`, one shared `ps` sample per fleet tick), a
 session's live `TodoWrite` list plus a status-driven next-action verb; blank
 when there's nothing actionable — status and its duration already live in the
 card's corners), the **current item** (`↳ <in-progress todo>`), session vitals
-(small `●<score>` health dot + turns / messages / uptime / time-in-state), and
+(small `●<score>` health dot + turns / messages / `⧗` worked time / time-in-state), and
 a cost + tokens foot. It intentionally shows **no session text** — read the
 running conversation by zooming (`↵`) or in the fleet log.
 
@@ -378,22 +378,31 @@ Each agent has exactly one status from this six-value enum (derived in `server/d
 | `error`   | crashed or API failure — auto-restart may retry |
 | `empty`   | slot is vacant, no agent assigned |
 
-The fleet header (`Header.jsx`) shows live counts for `work / wait / err`
-plus (when any session is live) how many are over the context threshold
-(`ctx≥600k 0/3` = zero of three sessions above 600k tokens of context), and
-an aggregate `NOMINAL / AWAITING / DEGRADED` pill. Session uptime and UTC
-clock sit early in the strip so they survive a narrow resize. When two or
-more subscriptions are connected, the header says **all sessions** (count
-alongside); each provider’s green ◆ active marker lives on its Aggregate
-row, not as CC/CUR chips in the header.
+The fleet header (`Header.jsx`) is **one row**, in the grid and the side
+layout, whatever subscriptions are connected:
 
-The Aggregate line under the header is Claude-only (tokens, session/week
-cost, 5h/7d plan %) when only Claude is connected. With multiple
-subscriptions it splits into **one Aggregate row per subscription** — each
-provider keeps its own meters (Claude’s rolling plan windows stay on the Claude
-row; Cursor shows measured $ / tokens when usage sync is on, otherwise
-`sync off` / `$-.--`). Metrics are never blended across providers whose
-baselines do not match.
+```
+▶ bluearch-mc  █ 4 live  work 1  wait 1  err 0  ⚠ 1 orphan port · x     plan 5h 18% ↻2h · 7d 44% ↻3d  cost·week $96.00/$250  CST 15:43
+```
+
+- Left: the live count; `work`, `wait` and `err` always; `paused` and `idle`
+  only when there are any; the orphan-port and API-retry warnings only when
+  there are any.
+- Right: Claude's plan use (5h and 7d, with their resets), the week's cost
+  against the cap, and the local clock labelled with your time zone. With
+  Cursor signed in, a short `cursor $x` cell shows Cursor's own cost; it is
+  never added to Claude's numbers.
+- On a narrow terminal the header shortens cells first (the resets go, then
+  `cost·week` becomes `wk`), then drops the least important ones. The clock,
+  the counts and the warnings stay.
+
+The rest moved to the dashboard (`D`): the version, session time, sign-in and
+plan name, tokens in and out, session cost, the activity graph, the
+background count, how many sessions are over the context threshold
+(`ctx≥600k 0/3` = zero of three sessions above 600k tokens of context), and
+the `NOMINAL / AWAITING / DEGRADED` status. With several subscriptions the
+dashboard keeps one meter row per subscription. Metrics are never blended
+across providers whose baselines do not match.
 
 Two live slots may share a project path; transcripts and PTYs stay
 isolated, but the working tree and git index are shared. Prefer
@@ -508,6 +517,7 @@ no automatic stage-bound summary today.
 | `:` | Command bar (see below) |
 | `q` | Quit — opens a confirm: **`[q]` save & quit**, so `q` `q` saves (`s`, `y` and `Enter` also save, unlisted) vs **`[d]` quit, no save** vs `[n]`/`Esc` cancel |
 | `Ctrl-C` | Quit immediately and save, the same as `q` `q` (see below) |
+| `Tab`, `x`, `↵` / `Ctrl+Q` | Side panel layout only: switch the right pane, stop an orphan port, step into / out of a session or the changes tab (see *Side panel layout*) |
 
 ### Session save / restore
 
@@ -539,6 +549,127 @@ Configurable in Settings → GENERAL:
   when on, mc runs `:resume-all` implicitly at boot.
 - **Session history limit** (`sessionHistoryLimit`, default 20) — how many
   sessions the LITE history (`:history`) remembers.
+
+### Side panel layout
+
+Settings → LAYOUT → **Layout** switches between `grid` (the default) and
+`side`. In `side`, a column of compact cards sits on the left and the
+selected session's own claude screen fills the middle. From 180 columns, a
+**power column** sits on the right (see *Power column* below).
+
+```
+╭ SESSIONS 4      ↑↓ move · ↵ type ╮ ╭ session   details   changes    Tab switch ╮
+│┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│ │ [1] api-server  OPUS 5.5  ⎇ main  ctx 96k …  │
+│┃ [1] api-server         ○ IDLE ┃│ │ claude's own screen, live                    │
+│┃ ▸ your turn →                  ┃│ │                                              │
+│┃ ctx ██▌····· 31% ⧗6h12m ⇄:5173 ┃│ │                                              │
+```
+
+- **List mode** (the start): `↑` `↓` (or `j` `k`) move the selection, and
+  the right pane follows it as a live view. It takes no keys, and it never
+  starts a stopped claude. `[` / `]` page the cards.
+- **Session mode**: `↵` steps into the selected session. Every key goes to
+  claude, as in zoom; `Ctrl+Q` steps back to the list.
+- **`Tab`** moves the right pane through **session**, **details** and
+  **changes**.
+- **Details** starts with a one-line summary of the session's code edits and
+  the folder's git state. Then it lists, for the selected session: the processes running under its
+  claude (program names only, never arguments) with their listening ports;
+  orphan ports; MCP servers (connected, failed, needs sign-in) and plugins and
+  skills, read from claude's own transcript; and background shells and agents.
+- **Orphan ports.** A port is an orphan when a process that started under a
+  session's claude still listens after that claude ended. The header shows
+  `⚠ N orphan ports · x`. `x` asks to stop the first one; `y` confirms. mc
+  first re-checks that the same program still holds that pid and port, then
+  sends SIGTERM to that one process. mc remembers where a port came from only
+  while it runs: ports orphaned before mc started are not shown.
+- **Changes** shows the selected session's recent code edits, newest first,
+  as a diff. `↑` `↓` still move between cards, and the tab follows the
+  selection. `↵` steps in to read: one file at a time, with `↑` `↓` /
+  `PgUp` `PgDn` to scroll, `←` `→` to change file, and `Esc` (or `Ctrl+Q`)
+  to step back. While reading, every other key is ignored.
+  - The edits come from claude's transcript: each Edit or Write result
+    carries its patch. mc keeps the last 30 edits a session, 200 lines each.
+    Edits made with shell commands leave no patch, so they are not listed.
+  - The **git** row shows what is uncommitted in the session's folder
+    (`git diff --numstat HEAD` and the untracked count). It covers edits by
+    anyone, not only this session. git runs only while the details or
+    changes tab shows a session: every 10 s and after each new edit, with a
+    1.5 s time limit. A failed read says what failed; it never shows 0.
+  - Code is drawn as text only: escape sequences and control characters are
+    removed first, and long lines end in `…` instead of wrapping.
+- Ports and processes are read with `ps` and `lsof` every 10 s, and only while
+  the side panel is on.
+- "New reply" clears after the reply has been on screen for 2 s.
+- Below 115 columns or 24 rows, mc draws the grid and zoom instead.
+- mc leaves the terminal's last column blank in this layout. A character
+  drawn there was erased when mc redrew the row, which took the pane's right
+  border away.
+
+#### Power column
+
+Settings → LAYOUT → **Side layout: power column** (`powerColumn`, default
+`on`). It shows when the setting is on and the terminal is at least 180
+columns wide. Turning it on or off resizes every session once; nothing else
+changes claude's size.
+
+The column has two sections: **SYSTEM**, the whole Mac, on top, and
+**SESSION IMPACT**, your sessions' share of it, below.
+
+```
+╭ POWER ────────────────────────── Wattchdog ╮
+│ SYSTEM ─────────────────────────────────── │   the whole Mac
+│ total 14.2 W ▃▃▄▄▃▃▄▅▆▅▄▄▃▃▃▄▄▅▅▄▃▃▄▄▃     │
+│ chip 9.5 W · rest 4.7 W                    │
+│ battery 71%  3h41m left  32°C  −14.16 W    │
+│ health 91% · 148 cycles · −6.84 Wh         │
+│ top apps                                   │
+│ Xcode       ▂▂▂▂▂▃▆    2.65 W              │
+│ Terminal    ▂▂▃▃▂▂▂    1.80 W              │
+│  └ mc sessions        ≈ 0.94 W             │
+│                                            │
+│ SESSION IMPACT ─────────────────────────── │   your sessions
+│ ≈ 0.94 W of 14.2 W █░░░░░░░░░░░░░░░░░░░ 7% │   their share of the Mac
+│ 3 sessions · cpu 26% · mem 840 MB          │
+│ session         2 min          cpu   ≈ W   │   ranked by CPU
+│ [2] api-server  ▁▂▅▇█▆▄▂▁▁▂▃   14%  0.51   │   the selected one lists its programs
+│  ├ node :5173                 9.8%  0.35   │
+│  └ claude                     3.4%  0.12   │
+│ [3] web-app     ▂▃▅▆▅▃▂▂▃▅▆▅   12%  0.43   │
+│ 1 more under 1% · 1 paused                 │
+│                                            │
+│ [2] api-server  last 5 min                 │
+│ cpu ▁▁▂▂▅▇█▆▄▂▁▁▁▂▃▃▂▁▁▁▂▂▃▅▆▅▃▂▁▁  14%    │
+│ mem ▅▅▅▅▅▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆  498 MB │
+│ ≈ an estimate: Terminal's watts by CPU     │
+╰────────────────────────────────────────────╯
+```
+
+- **SYSTEM: the Mac's watts, battery and top apps** come from
+  Wattchdog, a separate macOS menu bar app, when it runs. `chip` is the
+  processor chip's share of the total.
+  mc reads Wattchdog's snapshot file
+  (`~/Library/Application Support/Wattchdog/snapshot.json`) every 5 s, and
+  parses it only when it changed. mc does not read Wattchdog's accessory
+  list. Without Wattchdog, the column says so and still shows CPU and memory.
+- **SESSION IMPACT: the first row is your sessions' share of the Mac.** It
+  shows their watts, the Mac's total, a bar and the percent. When mc cannot
+  estimate the sessions' watts, the row shows `≈ — W` and no share.
+- **CPU and memory per session** come from mc's own process scan (claude plus
+  everything under it), the same 10 s scan as the details tab.
+- **Watts per session are an estimate**, marked `≈`. macOS counts power per
+  app, and every session runs inside your terminal app. mc shares the
+  terminal app's watts out by CPU. It finds your terminal app from
+  `TERM_PROGRAM`. When that app is not in Wattchdog's top 10, or mc cannot
+  tell which app it is, the watts show `—`.
+- On a short terminal, rows go in this order: the top apps, the selected
+  session's graphs, the chip and health lines, the other sessions (quietest
+  first), the battery, the totals line. Both section labels, the Mac's total,
+  the share row and the selected session always stay.
+
+The card's `⧗` is the time claude spent working (the sum of its turns, plus
+the turn running now), not the age of the conversation. Past 24 hours it
+reads `1d05h`. The pane's header line also shows the conversation's age.
 
 ### Zoom (focused session)
 
@@ -752,16 +883,20 @@ Settings → FEEDBACK shows only whether one is configured.
 
 ## Plan-side usage
 
-The aggregate strip shows the same numbers Claude Code's `/usage` slash
-command reports — read from `~/.claude/abtop-rate-limits.json`:
+The header's plan cell shows the same numbers Claude Code's `/usage` slash
+command reports — read from `~/.claude/abtop-rate-limits.json`. Claude Code
+does not write that file itself: the separate [abtop](https://github.com/graykode/abtop)
+tool's status-line script does, from the data claude passes its status line.
+Without abtop wired into your status line, the header shows no plan numbers.
 
 ```
 plan  5h 1% ↻4h 50m  ·  7d 29% ↻2d 19h
 ```
 
 These are **plan-side** percentages (the actual Anthropic quota), not
-just what Mission Control has observed. The file is rewritten by every
-`claude` invocation on the machine; we re-read it every 8 seconds. The
+just what Mission Control has observed. The file changes only when a status
+line runs in some claude on the machine; we re-read it every 8 seconds, and
+the strip adds `· 34m old` in yellow once the numbers are over 10 minutes old. The
 locally-tracked `cost·week` figure to the left of it is independent —
 it's the rolling $ spend Mission Control itself has booked.
 
@@ -778,8 +913,8 @@ bin/
 tui/
   main.jsx            Boot: constructs Fleet, renders <App/>, wires shutdown
   App.jsx             Top-level: hotkeys, focus, modal routing, fleet sub
-  Header.jsx          Top status strip (+ connected subscription chips)
-  Aggregate.jsx       Token/cost line (per-sub when multi-provider)
+  Header.jsx          The one-row header; FleetInfo, the dashboard's fleet row
+  Aggregate.jsx       Token/cost meters on the dashboard (one row per subscription)
   Card.jsx            One agent tile
   FleetLog.jsx        Bottom pane — aggregated activity stream
   StatusBar.jsx       Vim-style status bar
@@ -795,6 +930,11 @@ tui/
   zoom/
     PtyPane.jsx       Draws the slot's own terminal emulator; forwards keys to claude
     zoomKeys.js       The few keys zoom keeps for itself (Ctrl+Q/F/K/U/J)
+  side/
+    SideList.jsx      The side layout's card column
+    SidePane.jsx      The side layout's session / details / changes pane
+    changesLines.js   The changes tab's rows (browse and read), pure
+    PowerColumn.jsx   The side layout's power column; its rows come from powerModel.js
   lib/
     themes.js         7 palettes (BlueArch / Tokyo Night / Gruvbox / Catppuccin / Solarized / Amber / Matrix)
     format.js         bar / sparkline / fmtK / fmtMoney / trunc / fmtClock
@@ -802,6 +942,8 @@ tui/
     settings.js       Schema + defaults + on-disk persistence
     sessionStore.js   Saved sessions for :resume / :resume-all
     gridLayout.js     Card grid geometry and paging
+    sideLayout.js     Side layout geometry: column widths, claude's size, the blank last column
+    headerModel.js    What the one-row header shows at a given width
     TextField.jsx     Minimal single-line input (Ink has none built-in)
 server/
   fleet.mjs           Slot manager (10 by default, up to 64) + pub-sub (EventEmitter)
@@ -818,6 +960,10 @@ server/
   mockAgent.mjs       Fixture-driven Agent stand-in for UX iteration (MC_MOCK)
   fixtures/           JSONL fixtures replayed by MockAgent
   git.mjs             branch / dirty / ahead-behind via `git`
+  gitChanges.mjs      The changes tab's git row: uncommitted files and lines (async, time-limited)
+  transcriptFacts.mjs Facts read from claude's transcript: worked time, MCP, skills, code edits
+  procTree.mjs        Processes and listening ports under each claude (ps + lsof, side layout only)
+  wattchdog.mjs       Reads Wattchdog's snapshot for the power column
   repos.mjs           Recursive repo scanner for the New Session picker
 ```
 
@@ -1072,8 +1218,8 @@ npm install
 npm start
 ```
 
-On first launch the grid is empty — you'll see the header, the aggregate
-strip, and a "no sessions running" hint. Press `n` (or `Ctrl+N`) to open
+On first launch the grid is empty — you'll see the header and a
+"no sessions running" hint. Press `n` (or `Ctrl+N`) to open
 the New Session picker. As you launch sessions, cards appear and
 autosize to fill the row; the grid wraps to multiple rows once you pass
 `settings.gridCols` columns. The bottom fleet log streams events from

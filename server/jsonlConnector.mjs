@@ -22,6 +22,7 @@ import { detectPrompt, promptFromToolUse } from './detectPrompt.mjs';
 import { updateSpark } from './spark.mjs';
 import { knownClaudeMode } from './permissionModes.mjs';
 import { noteBashUse, trackJobStart, trackJobEnds, trackJobStop, trackAgentLaunch, trackAgentEnds } from './bgShellJobs.mjs';
+import { applyFact } from './transcriptFacts.mjs';
 // Ring size + text ceilings are derived from SETTINGS_SCHEMA's `fleetLogLines`
 // max, so the log can always be supplied with as many lines as it may be set to
 // (see the FLEET-LOG SUPPLY BUDGET block in tui/lib/settings.js). This used to
@@ -123,7 +124,10 @@ function recordTs(ev) {
 // turn_duration record, which claude writes after every Stop hook has
 // finished. openTools holds the main thread's tool calls that have no result
 // yet: Map<tool_use_id, {name, startTs, limitMs}>.
-function openMainTurn(agent) {
+// 0497: ts is the opening record's time. turnStartTs marks when the open
+// turn began, so the card's worked time can count the running turn too.
+function openMainTurn(agent, ts) {
+  if (!agent.mainTurnOpen && Number.isFinite(ts)) agent.turnStartTs = ts;
   agent.mainTurnOpen = true;
 }
 
@@ -131,6 +135,7 @@ function openMainTurn(agent) {
 // /clear). deriveStatus compares claude's status-file time with it.
 function closeMainTurn(agent, ts) {
   agent.mainTurnOpen = false;
+  agent.turnStartTs = null;
   agent.openTools?.clear?.();
   if (Number.isFinite(ts)) agent.turnEndTs = ts;
 }
@@ -265,9 +270,16 @@ export function parseEvent(ev, agent) {
   // attachment. Read the finish from either one. Both record types are
   // otherwise noise, so this returns BEFORE the clock bumps (0394).
   if (ev.type === 'queue-operation') return noteJobEnds(agent, ev.content);
+  // 0498: the MCP tool and skill listings are attachments too. They update the
+  // session's facts only, so they also return before the clock bumps.
   if (ev.type === 'attachment') {
-    return ev.attachment?.type === 'queued_command' ? noteJobEnds(agent, ev.attachment.prompt) : false;
+    if (ev.attachment?.type === 'queued_command') return noteJobEnds(agent, ev.attachment.prompt);
+    return applyFact(agent, ev);
   }
+
+  // 0505: an Edit or Write result carries its patch; keep it for the changes
+  // tab. A side effect only: what the user record reports is unchanged.
+  if (ev.type === 'user' && ev.toolUseResult && typeof ev.toolUseResult === 'object') applyFact(agent, ev);
 
   const handler = {
     'user': handleUser,
@@ -385,7 +397,7 @@ function handleUserContent(ev, agent) {
       // will not act on it; the session is back at the prompt.
       agent.status = interrupted ? 'idle' : 'working';
       // 0489: an interrupt ends the turn with no turn_duration after it.
-      if (interrupted) closeMainTurn(agent, recordTs(ev)); else openMainTurn(agent);
+      if (interrupted) closeMainTurn(agent, recordTs(ev)); else openMainTurn(agent, recordTs(ev));
       agent.awaitingPrompt = null;
       if (interrupted && agent.hookStatus != null) {
         // The interrupt is the Stop that never fires: no Stop hook followed
@@ -439,7 +451,7 @@ function handleUserContent(ev, agent) {
   pushTail(agent, { kind: 'user', text: text.slice(0, 8000), preview: firstLine(text, 240) });
   agent.messageCount = (agent.messageCount || 0) + 1;
   agent.status = 'working';
-  openMainTurn(agent); // 0489
+  openMainTurn(agent, recordTs(ev)); // 0489
   // 0390: a plain user message IS the human acting — an ask answered by
   // TYPING (or dictation committed on ⏎, or an Esc-then-type) lands here as
   // a user event with NO tool_result, so the tool_result clear never fires
@@ -465,7 +477,7 @@ function handleAssistant(ev, agent) {
 
   // 0489: a main-thread assistant record means the main turn is running. A
   // turn_duration written mid-work (0198) is undone by the next record.
-  if (!ev.isSidechain) openMainTurn(agent);
+  if (!ev.isSidechain) openMainTurn(agent, recordTs(ev));
 
   const parts = Array.isArray(msg.content) ? msg.content : [];
   // Track the last assistant text in this message so an end_turn can be
@@ -662,6 +674,8 @@ function handleSystem(ev, agent) {
     // is the canonical turnCount increment point on the PTY path.
     agent.turnCount = (agent.turnCount || 0) + 1;
     agent.status = 'idle';
+    // 0497: the card's ⧗ is the sum of these durations (time claude worked).
+    applyFact(agent, ev);
     // 0489: claude writes this after every Stop hook has finished, so the main
     // turn is over here, not at mc's own Stop hook (which runs first).
     const ts = recordTs(ev);
@@ -681,6 +695,8 @@ function handleSystem(ev, agent) {
     // without this the bar didn't move on /compact.
     const pre = ev.compactMetadata?.preTokens;
     agent.context = 0;
+    // 0498: claude re-sends its full tool and skill listings after this.
+    applyFact(agent, ev);
     pushTail(agent, { kind: 'sys', text: `context compacted${pre ? ` (was ${Math.round(pre / 1000)}k)` : ''}` });
     return true;
   }

@@ -104,3 +104,13 @@ test('0464 snapshotSig: ignores `now` and sub-display ps jitter, catches real an
   agent.tail.push({ text: 'b' });
   assert.notEqual(snapshotSig(snap), sig);
 });
+
+test('0505 snapshotSig: the edits list signs small, and a new edit still reads as a change', () => {
+  const big = Array.from({ length: 30 }, (_, i) => ({ file: `/w/f${i}.js`, ts: 1000 + i, added: 200, removed: 0,
+    hunks: [{ oldStart: 1, newStart: 1, lines: Array.from({ length: 200 }, () => '+' + 'x'.repeat(300)) }] }));
+  const snap = { sessionStart: 1, now: 1, agents: [{ slot: 1, status: 'idle', edits: big }] };
+  const sig = snapshotSig(snap);
+  assert.ok(sig.length < 500, `the signature is ${sig.length} characters`);
+  const next = [...big.slice(1), { file: '/w/new.js', ts: 5000, added: 1, removed: 0, hunks: [] }];
+  assert.notEqual(snapshotSig({ ...snap, agents: [{ slot: 1, status: 'idle', edits: next }] }), sig, 'a full ring that takes a new edit changes');
+});

@@ -40,6 +40,7 @@ import { MODELS, modelByCli, resolveModelId } from '../tui/lib/models.js';
 import { fullStatus } from './git.mjs';
 import { claudeSessionPath, startSessionTailer } from './sessionFileTailer.mjs';
 import { pushTail } from './jsonlConnector.mjs';
+import { resetFacts, factsSnapshot } from './transcriptFacts.mjs';
 import { TAIL_SHIP } from '../tui/lib/settings.js';
 import { startSubagentUsageTailer } from './subagentUsageTailer.mjs';
 import { startStatusHookTailer } from './statusHookTailer.mjs';
@@ -253,6 +254,9 @@ export class PtyAgent extends PtyCore {
     // seven slots relaunched from a saved set all read one second old. null
     // until the transcript is readable (a brand-new session has none yet).
     this.sessionStartedAt = null;
+    // 0497/0498: worked time, MCP servers, skills — filled by the tailer's
+    // whole-file pass (server/transcriptFacts.mjs). Unknown until then.
+    resetFacts(this, { known: false });
     this.turnCount = 0;
     this.messageCount = 0;
     this.status = 'idle';
@@ -743,6 +747,13 @@ export class PtyAgent extends PtyCore {
       // transcript hasn't been read yet. Card prefers it over spawnedAt, which
       // restarts with the agent object on every resume.
       sessionStartedAt: this.sessionStartedAt ?? null,
+      // 0497: workedMs (sum of finished turns; null = not read yet).
+      // 0498: mcp [{name, state, tools, code?, error?}] and skills
+      // [{plugin, names}] — null until the transcript has been read.
+      ...factsSnapshot(this),
+      // 0497: when the running main turn began (null between turns), so the
+      // card adds the turn in progress to workedMs.
+      turnStartTs: this.mainTurnOpen && Number.isFinite(this.turnStartTs) ? this.turnStartTs : null,
       claudeVersion: this.claudeVersion || null, // 0333: version this process launched on
       stateSince: this.stateSince,
       turnCount: this.turnCount,

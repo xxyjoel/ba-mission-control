@@ -367,6 +367,12 @@ export class MockAgent extends EventEmitter {
     };
   }
 
+  // 0499: the side panel's read-only view. The mock has no process to revive,
+  // so it is the same emulator attachZoomView returns.
+  peekView() {
+    return this.attachZoomView();
+  }
+
   // 0444/0446: writeInput — zoom keystrokes land here, keyed like claude's
   // prompt: \r submits; a bare \n (PtyPane's NEWLINE key) and any newline
   // inside a bracketed paste add a line without submitting. The line is echoed

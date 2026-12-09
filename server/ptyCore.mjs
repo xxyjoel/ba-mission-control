@@ -509,6 +509,11 @@ export class PtyCore extends EventEmitter {
       try { this.term.write('\r\n── session restarted ──\r\n'); } catch {}
     } else if (canEmulate) {
       try {
+        // TODO(unicode11): this emulator counts emoji (⚡ ✅ ❌ ⭐ 🔍 🤖) as 1
+        // column; Ink and real terminals count 2, so rows with emoji get cut
+        // with a stray "…" in zoom and the side pane. Fix: load
+        // @xterm/addon-unicode11 and set term.unicode.activeVersion = '11'.
+        // Needs the user's approval for the new dependency.
         this.term = new Terminal({
           cols: this.cols,
           rows: this.rows,
@@ -647,7 +652,17 @@ export class PtyCore extends EventEmitter {
         this.restartTimer = null;
         if (this.killed) return;
         this.resuming = true;
-        this.start();
+        // 0504/R2: a spawn that throws here ("posix_spawnp failed", claude
+        // missing mid-upgrade) was an uncaught exception: tui/main.jsx exits
+        // and every session is killed. Caught like the other two start()
+        // call sites; the card was set to 'working' above, so say 'error'
+        // here — no process is behind it.
+        try { this.start(); } catch (e) {
+          dlog('pty', 'auto-restart spawn failed', { slot: this.slot, msg: e?.message });
+          this.appendTail({ kind: 'err', text: `auto-restart failed: ${e?.message || e} — K clears the slot` });
+          this.status = 'error';
+          this.emit('change');
+        }
       }, backoffMs);
       return;
     }
@@ -1185,6 +1200,23 @@ export class PtyCore extends EventEmitter {
         // other half of the double-print: the next zoom widened again, and each
         // widening appended a fresh copy of claude's frame.
       },
+    };
+  }
+
+  // peekView — 0499: a read-only look at this agent's emulator for the side
+  // panel's list mode, where moving the selection shows each session live.
+  // Unlike attachZoomView it NEVER revives a stopped claude (selecting a card
+  // must not start a process) and never sets zoomAttached, so a session the
+  // user only looks at cannot ring the bell or write the clipboard (0408 S1).
+  // null when there is no emulator to show. No resize, as with attach (0404).
+  peekView() {
+    if (!this.term || !this.cell) return null;
+    return {
+      pty: this.pty,
+      term: this.term,
+      cell: this.cell,
+      sessionId: this.sessionId,
+      dispose: () => {},
     };
   }
 }

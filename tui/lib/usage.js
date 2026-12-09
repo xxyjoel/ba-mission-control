@@ -1,11 +1,18 @@
 // tui/lib/usage.js — read claude's plan-side rate-limit telemetry.
 //
-// Claude Code writes the same numbers that drive `/usage` to a JSON file
-// at ~/.claude/abtop-rate-limits.json. Reading that file gives us the
-// real Anthropic-side weekly usage (% of Max-plan quota consumed) and the
-// 5-hour rolling window — both of which are far more useful than our own
-// locally-tracked $ figure since they reflect every claude invocation on
-// this machine, not just sessions launched from Mission Control.
+// The numbers that drive `/usage`, from ~/.claude/abtop-rate-limits.json.
+// Claude Code does NOT write that file (corrected 0499, 2026-12-08). The
+// separate `abtop` tool installs a status-line script
+// (~/.claude/abtop-statusline.sh) that claude runs; the script saves the
+// rate-limit data claude passes it. So the file exists only where abtop is
+// installed and wired into the user's status line, and it is only as fresh
+// as the last status-line run of any claude on the machine. When present it
+// gives the real Anthropic-side weekly usage (% of plan quota) and the
+// 5-hour window, for every claude on this machine, not only mc's.
+// TODO(usage-capture): mc could capture these numbers itself through the
+// status line it passes with --settings, without abtop. Not built: a
+// --settings statusLine may replace the user's own status line in mc's
+// sessions. Decide only after that is confirmed (task 0499 Result).
 //
 // Shape (observed against Claude Code 2.1.x):
 //   {
@@ -15,8 +22,8 @@
 //     "seven_day": { "used_percentage": 29, "resets_at": 1780070400 }
 //   }
 //
-// File is updated whenever `claude` runs, so we just re-read it on
-// demand. We avoid imports beyond fs/os/path so this module loads
+// Re-read on demand; usageAgeText() flags numbers older than 10 minutes.
+// We avoid imports beyond fs/os/path so this module loads
 // before Ink is ready.
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -25,8 +32,8 @@ import { join } from 'node:path';
 
 const USAGE_FILE = join(homedir(), '.claude', 'abtop-rate-limits.json');
 
-// Read the rate-limits JSON, or return null if claude hasn't written one
-// yet (fresh install / no sessions ever run on this machine).
+// Read the rate-limits JSON, or return null when it is missing (abtop not
+// installed, or its status-line script has not run yet).
 export function readUsage() {
   try {
     if (!existsSync(USAGE_FILE)) return null;
@@ -49,6 +56,21 @@ export function readUsage() {
   } catch {
     return null;
   }
+}
+
+// usageAgeText — "34m old" when the numbers are older than staleMs, else
+// null (fresh, or no timestamp). The file only changes when a status line
+// runs, so a quiet machine shows last hour's numbers as if they were live.
+export const USAGE_STALE_MS = 10 * 60_000;
+export function usageAgeText(updatedAtMs, now = Date.now(), staleMs = USAGE_STALE_MS) {
+  if (!Number.isFinite(updatedAtMs) || updatedAtMs <= 0) return null;
+  const ms = now - updatedAtMs;
+  if (ms < staleMs) return null;
+  const min = Math.floor(ms / 60_000);
+  if (min < 60) return `${min}m old`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h old`;
+  return `${Math.floor(hr / 24)}d old`;
 }
 
 // Compact "resets in 2d 14h" / "resets in 47m" string. Returns null when

@@ -33,6 +33,17 @@ const SECTIONS = [
     ['Cycle perm (plan → auto → acceptEdits)', 'shift+tab'],
     ['Parallel agents on one repo', 'prefer git worktree — same checkout races files'],
   ]},
+  // 0499/0500: Settings → LAYOUT → Layout: side (115×24 or larger).
+  { title: 'SIDE PANEL (Layout: side)', views: ['side'], rows: [
+    ['Move the selection (the right pane follows)', '↑ ↓   (or j k)'],
+    ['Previous / next page of cards', '[  ·  ]'],
+    ['Type into the selected session', '↵  (enter)'],
+    ['Back to the card list', 'ctrl+q'],
+    ['Right pane: session → details → changes', 'tab'],
+    ['Changes tab: step in (↑↓ ← → move, Esc out)', '↵'],
+    ['Stop the first orphan port (asks first)', 'x  then  y'],
+    ['Narrower than 115 or shorter than 24', 'the grid and zoom come back'],
+  ]},
   { title: 'ZOOM (focused session)', views: ['zoom'], rows: [
     ['Exit zoom', 'ctrl+q'],
     ['Newline (plain ↵ submits)', 'ctrl+j · shift+↵'],

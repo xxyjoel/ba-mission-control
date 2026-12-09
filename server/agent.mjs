@@ -944,6 +944,14 @@ export class Agent extends EventEmitter {
       // 0409: true conversation age. null on this path — nothing reads the
       // transcript here — so the Card falls back to spawnedAt.
       sessionStartedAt: this.sessionStartedAt ?? null,
+      // 0497/0498: PtyAgent reads these from the transcript; the legacy
+      // stream-json path does not, so they stay unknown here.
+      workedMs: null,
+      mcp: null,
+      skills: null,
+      edits: null,          // 0505: never read on this path: unknown, not "no edits"
+      editsSkipped: 0,
+      turnStartTs: null,
       claudeVersion: this.claudeVersion || null, // 0333 parity
       stateSince: this.stateSince,
       turnCount: this.turnCount,

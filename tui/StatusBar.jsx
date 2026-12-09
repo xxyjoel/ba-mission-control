@@ -31,6 +31,11 @@ const MODES = {
   focused:   { label: '─ FOCUSED ─',   bg: 'brBlue', fg: 'bg' },
   filter:    { label: '─ FILTER ─',    bg: 'cyan',    fg: 'bg' },
   cmdInput:  { label: '─ : ─',         bg: 'magenta', fg: 'bg' },
+  // 0499: the side panel's two modes.
+  list:      { label: '─ LIST ─',      bg: 'accent',  fg: 'bg' },
+  session:   { label: '─ SESSION ─',   bg: 'white',   fg: 'bg' },
+  // 0505: stepped into the changes tab to read the diff.
+  read:      { label: '─ READ ─',      bg: 'white',   fg: 'bg' },
 };
 
 // Local blink so we don't need to thread a `now` prop just for the caret.
@@ -50,19 +55,30 @@ function useBlink(enabled, intervalMs = 500) {
 
 const KEY_HINTS = 'esc settings · ? keymap · n new · b bcast · / filter · : cmd';
 const NAV_HINTS = '← ↑ ↓ → move  ↵ open  n new  b bcast  esc settings';
+// 0499: side panel. List mode moves the selection; session mode hands every
+// key to claude except the few zoom keeps.
+const SESSION_HINTS = 'keys go to claude · Ctrl+Q back to list · Ctrl+F scroll';
+// 0505: the right pane has three tabs; Tab goes to the next one, and ↵ on the
+// changes tab steps in to read instead of to type.
+const NEXT_TAB = { session: 'details', details: 'changes', changes: 'session' };
+export function listNavParts(tab = 'session') {
+  return [['↑ ↓', 'move'], ['↵', tab === 'changes' ? 'read' : 'type'], ['Tab', NEXT_TAB[tab] || 'details'], ['esc', 'settings']];
+}
+const partsText = (parts) => parts.map(([k, w]) => `${k} ${w}`).join('  ');
+export const READ_HINTS = '↑ ↓ PgUp PgDn scroll · ← → file · Esc back to list';
 
 // 0479: which hint strings fit the room left after the chips and the slot
 // label. Ink shrank both strings a little at once, so they ran together on a
 // narrow terminal ("? keym← ↑ ↓ → move"). Now the nav hints show only with
 // room for both and a gap; the key hints are cut with an ellipsis last.
-export function fitHints(room) {
-  const keysW = 4 + cellWidth(KEY_HINTS); // '  : ' + hints
-  if (keysW + 2 + cellWidth(NAV_HINTS) <= room) return { keys: KEY_HINTS, nav: true };
-  if (keysW <= room) return { keys: KEY_HINTS, nav: false };
-  return { keys: room - 4 >= 3 ? trunc(KEY_HINTS, room - 4) : '', nav: false };
+export function fitHints(room, keyHints = KEY_HINTS, navHints = NAV_HINTS) {
+  const keysW = 4 + cellWidth(keyHints); // '  : ' + hints
+  if (navHints && keysW + 2 + cellWidth(navHints) <= room) return { keys: keyHints, nav: true };
+  if (keysW <= room) return { keys: keyHints, nav: false };
+  return { keys: room - 4 >= 3 ? trunc(keyHints, room - 4) : '', nav: false };
 }
 
-export default function StatusBar({ mode = 'normal', focused, cmdMode = 'normal', cmdBuffer = '', filterActive = '', theme, cols }) {
+export default function StatusBar({ mode = 'normal', focused, cmdMode = 'normal', cmdBuffer = '', filterActive = '', theme, cols, tab = 'session' }) {
   const storeReadOnly = isStoreReadOnly();
   // When the user is typing in the command bar, override the mode chip so
   // the focus is unambiguous.
@@ -80,7 +96,10 @@ export default function StatusBar({ mode = 'normal', focused, cmdMode = 'normal'
     + (storeReadOnly ? 13 : 0) + (SANDBOXED ? 17 : 0) + (debugKeys ? 12 : 0)
     + cellWidth(` ${m.label} `) + cellWidth(`  [${focused ? focused.slot : '-'}] ${focused?.name || 'empty'}`)
     + (filterActive ? cellWidth(`  filter /${filterActive} (/ to clear)`) : 0);
-  const hints = fitHints(width - usedW);
+  const keyHints = mode === 'session' ? SESSION_HINTS : mode === 'read' ? READ_HINTS : KEY_HINTS;
+  const listParts = listNavParts(tab);
+  const navHints = mode === 'session' || mode === 'read' ? '' : mode === 'list' ? partsText(listParts) : NAV_HINTS;
+  const hints = fitHints(width - usedW, keyHints, navHints);
 
   return (
     // 0389: pinned to ONE row and clipped. This bar is the last thing on
@@ -168,9 +187,17 @@ export default function StatusBar({ mode = 'normal', focused, cmdMode = 'normal'
       {/* 0479: shown only when fitHints found room for it beside the key hints. */}
       {cmdMode === 'normal' && hints.nav && (
         <Box flexShrink={0}>
-          <Text color={theme.dim}>
-            <Text color={theme.accent}>← ↑ ↓ →</Text> move  <Text color={theme.accent}>↵</Text> open  <Text color={theme.accent}>n</Text> new  <Text color={theme.accent}>b</Text> bcast  <Text color={theme.accent}>esc</Text> settings
-          </Text>
+          {mode === 'list' ? (
+            <Text color={theme.dim}>
+              {listParts.map(([k, w], i) => (
+                <Text key={k}>{i ? '  ' : ''}<Text color={theme.accent}>{k}</Text> {w}</Text>
+              ))}
+            </Text>
+          ) : (
+            <Text color={theme.dim}>
+              <Text color={theme.accent}>← ↑ ↓ →</Text> move  <Text color={theme.accent}>↵</Text> open  <Text color={theme.accent}>n</Text> new  <Text color={theme.accent}>b</Text> bcast  <Text color={theme.accent}>esc</Text> settings
+            </Text>
+          )}
         </Box>
       )}
     </Box>

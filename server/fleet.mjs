@@ -342,6 +342,17 @@ export class Fleet extends EventEmitter {
     return this.agents[slot - 1] || null;
   }
 
+  // 0500: each live slot's claude pid, for the side panel's process and port
+  // scan (server/procTree.mjs). Mock agents have no process and are skipped.
+  claudePids() {
+    const out = [];
+    for (const a of this.agents) {
+      const pid = a?.pty?.pid ?? a?.child?.pid;
+      if (Number.isInteger(pid) && pid > 0) out.push({ slot: a.slot, id: a.id, name: a.name, pid });
+    }
+    return out;
+  }
+
   agentById(id) {
     return this.agents.find((a) => a && a.id === id) || null;
   }
@@ -423,7 +434,13 @@ export class Fleet extends EventEmitter {
     this.#requestSessionRefresh();
     if (prompt) {
       // small defer so the system 'init' event lands before the first user msg
-      setTimeout(() => agent.send(prompt), 250);
+      // 0504: caught like broadcast's sends — a throw in this timer was an
+      // uncaught exception, and tui/main.jsx would exit and kill every session.
+      setTimeout(() => {
+        try { agent.send(prompt); } catch (e) {
+          try { agent.appendTail?.({ kind: 'err', text: `first prompt not sent: ${e?.message || e}` }); } catch {}
+        }
+      }, 250);
     }
     this.emit('change');
     return agent;

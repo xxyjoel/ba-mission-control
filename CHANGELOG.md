@@ -6,6 +6,34 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- Side panel layout (Settings → LAYOUT → Layout: `side`). Cards sit in a
+  column on the left; the selected session's own claude screen fills the
+  right. `↵` types into it and `Ctrl+Q` steps back. It needs 115×24;
+  smaller terminals get the grid.
+- The right pane has three tabs, switched with `Tab`:
+  - **session**: the live claude screen.
+  - **details**: a one-line summary of code changes, processes and
+    listening ports under the session's claude, orphan ports (`x` then `y`
+    stops one), MCP servers, plugins and skills read from claude's
+    transcript, and background shells and agents.
+  - **changes**: the session's recent code edits as a diff, and what is
+    uncommitted in its folder. `↑` `↓` still move between cards. `↵` steps
+    in to read: `↑` `↓` / `PgUp` `PgDn` scroll, `←` `→` change file, `Esc`
+    steps back.
+- A power column from 180 columns: the Mac's power from Wattchdog on top,
+  the sessions' share of it below.
+- The card timer shows the time claude worked. Clocks show local time.
+- Plan usage numbers say when they are old.
+
+### Changed
+- The header is one row in the grid and side layouts. The rest moved to the
+  dashboard.
+
+### Fixed
+- A slot whose transcript, hook status or sub-agent file cannot be opened,
+  or whose restart fails to spawn, no longer exits mc.
+
 ## [1.2.9] — 2026-11-28
 
 ### Changed

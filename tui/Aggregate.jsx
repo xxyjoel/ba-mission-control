@@ -10,6 +10,7 @@ import React from 'react';
 import { Box, Text } from 'ink';
 import { fmtK, fmtMoney, fmtMoneyMeasured, fmtKMeasured, barCells, sparkLine } from './lib/format.js';
 import { staleBackgroundSessions } from '../server/claudeSessions.mjs';
+import { usageAgeText } from './lib/usage.js';
 
 const WEEK_CAP = 250;
 const BAR_W    = 24;
@@ -51,6 +52,8 @@ function providerOf(a) {
 
 function ClaudePlanCells({ usage, fmtReset, theme }) {
   if (!usage) return null;
+  // 0499: the file only changes when a status line runs; say when it is old.
+  const age = usageAgeText(usage.updatedAt);
   const five = usage.fiveHour?.usedPct;
   const seven = usage.sevenDay?.usedPct;
   const hasFive = five != null && Number.isFinite(five);
@@ -72,6 +75,7 @@ function ClaudePlanCells({ usage, fmtReset, theme }) {
           <Text color={theme.faint}>{` ↻${fmtReset(usage.sevenDay.resetsAt) || '?'}`}</Text>
         </>
       )}
+      {age && <Text color={theme.yellow}>{` · ${age}`}</Text>}
     </>
   );
 }

@@ -5,7 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fmtClock, fmtDuration } from '../tui/lib/format.js';
 
-const T = Date.UTC(2026, 9, 8, 14, 5, 42);
+// 0497: built from LOCAL date parts — fmtClock shows local time, so this
+// passes in any time zone.
+const T = new Date(2026, 9, 8, 14, 5, 42).getTime();
 
 test('0464 fmtClock: seconds by default, HH:MM with seconds:false', () => {
   assert.equal(fmtClock(T), '14:05:42');
@@ -25,4 +27,12 @@ test('0464 fmtDuration: a negative span reads as zero, not "-1:-1"', () => {
   assert.equal(fmtDuration(-30_000, { seconds: false }), '00:00');
   assert.equal(fmtDuration(-1, { seconds: false }), '00:00');
   assert.equal(fmtDuration(-30_000), '00:00:00');
+});
+
+// 0497: the clock showed UTC (toISOString). It must follow the machine's zone.
+test('0497 fmtClock: local time, not UTC', () => {
+  const t = Date.UTC(2026, 11, 8, 15, 55, 17);
+  const d = new Date(t);
+  const local = [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
+  assert.equal(fmtClock(t), local);
 });

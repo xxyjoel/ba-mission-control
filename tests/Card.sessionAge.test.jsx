@@ -1,16 +1,12 @@
-// tests/Card.sessionAge.test.jsx — 0409: the ⧗ hourglass must measure the
-// CONVERSATION, not the agent object.
+// tests/Card.sessionAge.test.jsx — 0497: the ⧗ hourglass is the time claude
+// WORKED, not the conversation's age.
 //
-// spawnedAt is stamped in the agent constructor, so it survives an
-// auto-restart and a changeModel (same instance reused) but NOT a resume or a
-// Mission Control restart — fleet.resume() calls launch(), which does
-// `new PtyAgent(...)`. Observed 2026-09-19: seven slots relaunched from a
-// saved set all read the same sub-second uptime, for conversations days apart.
-//
-// Contract: render sessionStartedAt (epoch ms of the first record in the
-// session transcript, set by sessionFileTailer), fall back to spawnedAt when
-// it is null, and render UNKNOWN when neither is present — never a plausible
-// zero (the 0409 guarantee pinned by Card.unknownVsZero.test.jsx).
+// 0409 made ⧗ the conversation's age (first transcript record), which fixed
+// seven relaunched slots all reading one second. But age never stops: the
+// owner saw "hundreds or thousands of hours" — a two-month-old conversation
+// that ran 29 hours read 1464h. Now ⧗ = workedMs (the sum of the transcript's
+// turn_duration records, from server/transcriptFacts.mjs) plus the turn
+// running now (turnStartTs). Unknown still renders UNKNOWN, never 0s.
 import React from 'react';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,64 +24,47 @@ const base = {
   model: 'sonnet-4.6', resolvedModel: 'claude-sonnet-4-6',
 };
 // cardWidth must clear 44 or the vitals row drops the hourglass entirely
-// (Card.jsx gates it on innerW >= 40). The outer Box is what actually
-// constrains the render — cardWidth alone is only Card's own text budget.
+// (Card.jsx gates it on innerW >= 40).
 const W = 56;
 const draw = (agent) => render(
   <Box width={W}><Card agent={{ ...base, ...agent }} cardWidth={W} theme={theme} threshold={100000} now={Date.now()} /></Box>,
 ).lastFrame();
 
-// The hourglass reading only — stateAge sits on the same row behind its own
-// status glyph, and both are durations.
 function uptimeOf(frame) {
   const m = frame.replace(/\x1b\[[0-9;]*m/g, '').match(/⧗(\S+)/);
   return m ? m[1] : null;
 }
 
-const DAY = 24 * 60 * 60 * 1000;
+const H = 60 * 60 * 1000;
+const DAY = 24 * H;
 
-test('a conversation that began days ago reads days, not the agent object age', () => {
+test('an old conversation shows the time claude worked, not its age', () => {
   const now = Date.now();
-  // The exact shape of the bug: the process relaunched 90 seconds ago to
-  // resume a conversation that is three days old.
-  const f = draw({ sessionStartedAt: now - 3 * DAY, spawnedAt: now - 90_000 });
-  const up = uptimeOf(f);
-  assert.ok(up, 'the hourglass renders');
-  // fmtDurShort tops out at hours, so three days is 72h.
-  const hours = Number(up.match(/^(\d+)h/)?.[1] ?? 0);
-  assert.ok(hours >= 71, `three days of conversation reads as ~72h, got ${up}`);
-  assert.notEqual(up, '1m', 'the 90s-old process must not be what the card reports');
+  // The reported shape: 61 days old, 29.4 hours of work.
+  const up = uptimeOf(draw({ sessionStartedAt: now - 61 * DAY, workedMs: 29.4 * H }));
+  assert.equal(up, '1d05h');
 });
 
-test('two sessions relaunched together still read their own ages', () => {
-  // The seven-slots-one-value symptom: same spawnedAt, different transcripts.
+test('the running turn counts while it runs', () => {
   const now = Date.now();
-  const spawnedAt = now - 1000;
-  const young = uptimeOf(draw({ spawnedAt, sessionStartedAt: now - 5 * 60_000 }));
-  const old = uptimeOf(draw({ spawnedAt, sessionStartedAt: now - 2 * DAY }));
-  assert.notEqual(young, old, 'cards launched in the same second must not report one age');
-  assert.equal(young, '5m');
+  const up = uptimeOf(draw({ status: 'working', workedMs: 10 * 60_000, turnStartTs: now - 5 * 60_000 }));
+  assert.equal(up, '15m');
 });
 
-test('no transcript timestamp falls back to the spawn time', () => {
-  // A brand-new session has no transcript yet, and the legacy Agent path never
-  // gets one. spawnedAt is then the best reading available.
-  const f = draw({ spawnedAt: Date.now() - 3000, sessionStartedAt: null });
-  assert.equal(uptimeOf(f), '3s');
+test('a measured zero reads 0s', () => {
+  // The tailer read the whole transcript and found no finished turn.
+  assert.equal(uptimeOf(draw({ workedMs: 0 })), '0s');
 });
 
-test('neither timestamp renders unknown, not a plausible zero', () => {
-  // 0409 guarantee, extended to the new field: a missing measurement never
-  // renders as a number the operator could believe.
-  const f = draw({ spawnedAt: undefined, sessionStartedAt: undefined });
-  assert.equal(uptimeOf(f), UNKNOWN, 'unknown age is marked, not drawn as 0s');
+test('not read yet renders unknown, not a plausible zero', () => {
+  // 0409 guarantee: a missing measurement never renders as a number.
+  const f = draw({ workedMs: null, sessionStartedAt: Date.now() - DAY, spawnedAt: Date.now() - 3000 });
+  assert.equal(uptimeOf(f), UNKNOWN);
   assert.doesNotMatch(f, /⧗0s/);
 });
 
-test('the conversation age does not widen the card past its budget', () => {
-  // 72h00m is the longest reading the hourglass can produce for a realistic
-  // session; the vitals row must still fit.
-  const f = draw({ sessionStartedAt: Date.now() - 30 * DAY, turnCount: 999, messageCount: 999 });
+test('the longest reading does not widen the card past its budget', () => {
+  const f = draw({ workedMs: 400 * DAY, turnCount: 999, messageCount: 999 });
   for (const line of f.split('\n')) {
     const plain = line.replace(/\x1b\[[0-9;]*m/g, '');
     assert.ok(plain.length <= W, `row overflows the card: ${JSON.stringify(plain)}`);
