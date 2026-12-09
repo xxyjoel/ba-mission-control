@@ -9,6 +9,7 @@
 // 0263 + 0222 add startStatusHookTailer (watch lifecycle + agent mutation).
 
 import { promises as fsp, watch as fsWatch } from 'node:fs';
+import { dlog } from '../tui/lib/debugLog.js';
 import { statusFilePath } from './statusFile.mjs';
 import { creationPollDelay } from './sessionFileTailer.mjs';
 import { knownClaudeMode } from './permissionModes.mjs';
@@ -155,6 +156,10 @@ export function startStatusHookTailer({ agent, drive = 'self' }) {
         }
         // null-mapping events leave hookStatus/hookStatusTs unchanged and do not emit
       }
+    } catch (e) {
+      // 0504/R1: never rejects — callers fire and forget, and tui/main.jsx
+      // turns an unhandled rejection into exit(1), killing every session.
+      dlog('statusTailer', 'read failed', { msg: e?.message });
     } finally {
       readingLock = false;
     }
@@ -163,6 +168,10 @@ export function startStatusHookTailer({ agent, drive = 'self' }) {
   function attachWatcher() {
     try {
       watcher = fsWatch(filePath, { persistent: false }, () => doRead());
+      // 0504/R4: an FSWatcher 'error' with no listener throws. Drop the
+      // watcher; the tick / stat poll keeps reading.
+      const w = watcher;
+      w.on('error', () => { try { w.close(); } catch {} if (watcher === w) watcher = null; });
       return true;
     } catch {
       return false;
@@ -306,11 +315,16 @@ export function createReadCore(filePath) {
 
       const len = stats.size - offset;
       const buf = Buffer.alloc(len);
-      const fh = await fsp.open(filePath, 'r');
+      // 0504/R1: a file removed between stat and open, or EMFILE: no events
+      // this time, `offset` unchanged, so the next read gets the same bytes.
+      let fh;
+      try { fh = await fsp.open(filePath, 'r'); } catch { return []; }
       try {
         await fh.read(buf, 0, len, offset);
+      } catch {
+        return [];
       } finally {
-        await fh.close();
+        try { await fh.close(); } catch {}
       }
       offset = stats.size;
 

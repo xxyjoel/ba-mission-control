@@ -27,6 +27,7 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { StringDecoder } from 'node:string_decoder';
 import { parseEvent, pushTail, reportedPermissionMode } from './jsonlConnector.mjs';
+import { scanTranscriptFacts, setFacts, resetFacts } from './transcriptFacts.mjs';
 // 0408-F1/M6: the rotation hunt classifies every candidate transcript so a
 // BACKGROUND FORK (sessionKind:'bg') is never adopted as the slot's session.
 // This import closes the module cycle bgSessions.mjs documents (sessionFileTailer
@@ -34,6 +35,7 @@ import { parseEvent, pushTail, reportedPermissionMode } from './jsonlConnector.m
 // nothing in the cycle runs at module-eval time — tests/bgSessions.test.mjs
 // pins the co-load.
 import { classifyTranscript } from './bgSessions.mjs';
+import { dlog } from '../tui/lib/debugLog.js';
 
 // claude's project-dir encoding: every character that isn't [a-zA-Z0-9-]
 // becomes '-'. That includes '/', '_', '.', '@', spaces, etc. The earlier
@@ -238,6 +240,10 @@ export function startSessionTailer({
   let awaitingCreate = false;
   let offset = 0;
   let buffer = '';
+  // 0497: false while init or a re-point is still deciding where the forward
+  // read starts. A tick() in that window used to read the file from offset 0
+  // through parseEvent, counting history the primes also count.
+  let ready = false;
   let readingLock = false; // serialize concurrent reads on rapid appends
   // 0187: rotation-detection state. lastSize tracks our file's size between
   // polls; frozenPolls counts consecutive no-growth polls.
@@ -356,6 +362,19 @@ export function startSessionTailer({
     else agent.sessionStartedAt ??= null;
   }
 
+  // 0497/0498: worked time, MCP servers and skills need the WHOLE file (see
+  // transcriptFacts.mjs). Read [0, endOffset) once, then hand over to the
+  // forward tailer at endOffset. Overwrites the agent's facts, so a rebuilt
+  // tailer on the same file never adds its history twice. Runs before the
+  // forward read is armed (ready is still false).
+  async function primeFacts(endOffset) {
+    const facts = await scanTranscriptFacts(path, endOffset);
+    if (stopped) return;
+    if (facts) setFacts(agent, facts);
+    else resetFacts(agent, { known: false });   // unreadable: unknown, never a fake 0
+    try { agent.emit?.('change'); } catch {}
+  }
+
   // 0178: derive the session's CURRENT status from a bounded tail of the JSONL
   // on attach. Without this the tailer started at EOF and only ever saw FUTURE
   // events, so a session quiescent when mc connected (e.g. blocked on a
@@ -375,12 +394,24 @@ export function startSessionTailer({
     const start = Math.max(0, stats.size - REPLAY_BYTES);
     const len = stats.size - start;
     let text;
-    const fh = await fsp.open(path, 'r');
+    // 0504/R1: the file can vanish between stat and open (or EMFILE). Return
+    // its size, not null: null means "no file yet" to both callers, which
+    // then read from byte 0 and would count a resumed session's history on
+    // top of the totals launchFromRecord already seeded. Skipping to the end
+    // loses only the status prime.
+    let fh;
+    try { fh = await fsp.open(path, 'r'); } catch (e) {
+      dlog('tailer', 'prime open failed', { msg: e?.message });
+      return stats.size;
+    }
     try {
       const buf = Buffer.alloc(len);
       await fh.read(buf, 0, len, start);
       text = buf.toString('utf8');
-    } finally { await fh.close(); }
+    } catch (e) {
+      dlog('tailer', 'prime read failed', { msg: e?.message });
+      return stats.size;
+    } finally { try { await fh.close(); } catch {} }
     // If we seeked back mid-file, the first line is probably partial — drop it.
     if (start > 0) {
       const nl = text.indexOf('\n');
@@ -456,8 +487,12 @@ export function startSessionTailer({
     return stats.size;
   }
 
+  // 0504/R1: never rejects. Its callers fire and forget (the fs.watch
+  // callback, init, the shared tick), and tui/main.jsx turns an unhandled
+  // rejection into exit(1), killing every session. A failed open or read
+  // leaves `offset` where it was, so the next tick reads the same bytes.
   async function readNew() {
-    if (stopped || readingLock) return;
+    if (stopped || readingLock || !ready) return;
     readingLock = true;
     try {
       let stats;
@@ -468,15 +503,22 @@ export function startSessionTailer({
         return;
       }
       if (stats.size <= offset) return;
-      const fh = await fsp.open(path, 'r');
+      let fh;
+      try { fh = await fsp.open(path, 'r'); } catch (e) {
+        dlog('tailer', 'open failed', { msg: e?.message });
+        return;
+      }
       try {
         const len = stats.size - offset;
         const buf = Buffer.alloc(len);
         await fh.read(buf, 0, len, offset);
         offset = stats.size;
         buffer += buf.toString('utf8');
+      } catch (e) {
+        dlog('tailer', 'read failed', { msg: e?.message });
+        return;
       } finally {
-        await fh.close();
+        try { await fh.close(); } catch {}
       }
       let nl;
       while ((nl = buffer.indexOf('\n')) >= 0) {
@@ -492,6 +534,8 @@ export function startSessionTailer({
           // Silent drop is correct; the next valid line will land.
         }
       }
+    } catch (e) {
+      dlog('tailer', 'readNew failed', { msg: e?.message });
     } finally {
       readingLock = false;
     }
@@ -500,6 +544,10 @@ export function startSessionTailer({
   function attachWatcher() {
     try {
       watcher = fsWatch(path, { persistent: false }, () => readNew());
+      // 0504/R4: an FSWatcher 'error' with no listener throws. Drop the
+      // watcher; the tick / stat poll keeps reading.
+      const w = watcher;
+      w.on('error', () => { try { w.close(); } catch {} if (watcher === w) watcher = null; });
       return true;
     } catch {
       return false;
@@ -510,7 +558,12 @@ export function startSessionTailer({
   // consecutive polls, look for the transcript claude rotated to and re-point.
   // Only hunts while frozen, so active sessions never pay the readdir; the
   // "our file dead" gate also keeps an active slot from chasing a sibling.
+  // 0504/R1: never rejects (fire-and-forget callers; see readNew).
   async function maybeRepoint() {
+    try { await maybeRepointInner(); } catch (e) { dlog('tailer', 'repoint failed', { msg: e?.message }); }
+  }
+
+  async function maybeRepointInner() {
     let size = -1, mtimeMs = 0;
     try { const st = await fsp.stat(path); size = st.size; mtimeMs = st.mtimeMs; } catch {}
     // 0408-F7: stop() can land while any await above/below is in flight; without
@@ -551,10 +604,16 @@ export function startSessionTailer({
     awaitingCreate = false;
     if (watcher) { try { watcher.close(); } catch {} watcher = null; }
     offset = 0; buffer = ''; lastSize = 0; frozenPolls = 0; repointMissTicks = 0; lastHuntDirMtime = 0;
+    ready = false;
     await primeSessionStartedAt();   // 0416/6: new transcript, new record 0
     const primedTo = await primeStatusFromDisk();
     if (stopped) return; // 0408-F7: don't re-attach a watcher on a stopped tailer
     offset = primedTo != null ? primedTo : 0;
+    // 0497/0498: a new transcript is a new conversation — its own facts.
+    if (offset > 0) await primeFacts(offset);
+    else resetFacts(agent);
+    if (stopped) return;
+    ready = true;
     attachWatcher();
     await readNew();
   }
@@ -582,6 +641,8 @@ export function startSessionTailer({
     // user prompt + first assistant reply that happened before our detection.
     if (fromStart) {
       offset = 0;
+      // 0497/0498: the forward read replays the whole file, facts included.
+      resetFacts(agent);
     } else {
       const primedTo = await primeStatusFromDisk();
       if (stopped) return; // 0408-F7: stop() during the prime read must not arm
@@ -594,8 +655,11 @@ export function startSessionTailer({
         // everything once it appears.
         offset = 0;
       }
+      if (offset > 0) await primeFacts(offset);
+      else resetFacts(agent);
     }
     if (stopped) return; // 0408-F7 (the fromStart path only awaits the head read)
+    ready = true;
 
     if (!attachWatcher()) {
       // File not created yet — poll until it appears, then switch to fs.watch.
@@ -640,7 +704,8 @@ export function startSessionTailer({
     }
   }
 
-  init();
+  // 0504/R1: a rejection here would exit mc (tui/main.jsx); log it instead.
+  init().catch((e) => dlog('tailer', 'init failed', { msg: e?.message }));
 
   return {
     path,

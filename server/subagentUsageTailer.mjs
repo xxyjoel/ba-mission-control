@@ -187,14 +187,19 @@ export function startSubagentUsageTailer({ agent, statPollMs = POLL_MS, settleId
   async function readNew(full, name, size) {
     const off = offsets.get(name) || 0;
     if (size <= off) return false;
-    const fh = await fsp.open(full, 'r');
+    // 0504/R1: a file removed between stat and open, or EMFILE: read nothing
+    // this scan; the offset stays, so the next scan reads the same bytes.
+    let fh;
+    try { fh = await fsp.open(full, 'r'); } catch { return false; }
     let text;
     try {
       const len = size - off;
       const buf = Buffer.alloc(len);
       await fh.read(buf, 0, len, off);
       text = buf.toString('utf8');
-    } finally { await fh.close(); }
+    } catch {
+      return false;
+    } finally { try { await fh.close(); } catch {} }
     const lastNl = text.lastIndexOf('\n');
     if (lastNl < 0) return false; // no complete line yet — leave offset put
     // Advance only past complete lines (byte-accurate for multibyte content).
@@ -334,6 +339,9 @@ export function startSubagentUsageTailer({ agent, statPollMs = POLL_MS, settleId
       }
       primed = true;
       if (changed) { try { agent.emit('change'); } catch {} }
+    } catch {
+      // 0504/R1: never rejects — ptyAgent calls scan() without awaiting it,
+      // and tui/main.jsx turns an unhandled rejection into exit(1).
     } finally {
       scanning = false;
     }

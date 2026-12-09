@@ -463,7 +463,9 @@ test('parseEvent: ai-title → ignored (no-op)', () => {
 
 test('parseEvent: attachment → ignored', () => {
   const a = makeAgent();
-  const changed = parseEvent({ type: 'attachment', attachment: { type: 'deferred_tools_delta' } }, a);
+  // 0498: tool and skill listings are read now (tests/transcriptFacts.test.mjs);
+  // every other attachment is still noise.
+  const changed = parseEvent({ type: 'attachment', attachment: { type: 'hook_success' } }, a);
   assert.equal(changed, false);
 });
 
