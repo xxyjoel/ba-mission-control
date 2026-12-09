@@ -66,7 +66,7 @@ Companion docs:
 │  ~/.config/claude-mc/templates.json  — named session bundles    │
 │  ~/.local/state/claude-mc/status/<sid>.ndjson — hook events     │
 │  ~/.claude/projects/<cwd>/<sid>.jsonl — claude's transcript     │
-│  ~/.claude/abtop-rate-limits.json    — plan usage (claude-side) │
+│  ~/.claude/abtop-rate-limits.json    — plan usage (abtop script)│
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -373,7 +373,7 @@ this path.
 | `~/.config/claude-mc/mc.lock` | instanceLock | created with `wx` at boot, released last at exit | A live holder makes the second mc read-only |
 | paused-pid record (config dir) | pausedPids | written when the paused set changes | Next boot signals only a pid whose start time and parent still match |
 | `~/.local/state/claude-mc/sessions/<id>.jsonl` | legacy Agent transcript (`FLEET_USE_PTY=0` only) | created on first send | Silent fail if FS read-only |
-| `~/.claude/abtop-rate-limits.json` | external (claude CLI) | best-effort read | UI gracefully degrades when missing |
+| `~/.claude/abtop-rate-limits.json` | external: the abtop tool's status-line script, which claude runs (not claude itself) | best-effort read; marked "Nm old" after 10 min | UI gracefully degrades when missing |
 
 ---
 

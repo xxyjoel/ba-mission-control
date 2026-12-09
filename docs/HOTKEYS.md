@@ -46,6 +46,35 @@ out on purpose: they went stale after every change (0467).
 | `K` | Kill focused agent (press twice within 3s). Uppercase only: lowercase `k` is vim-up |
 | `a` / `A` | Approve pending action (only while waiting) |
 
+## 1a. Side panel (Settings → LAYOUT → Layout: `side`)
+
+Same handler, a block that runs before the grid keys while the side panel is
+drawn (115×24 or larger; smaller falls back to the grid and zoom). Keys not
+listed here keep their fleet-view meaning.
+
+| Key | Action |
+|---|---|
+| `↑` `↓` `←` `→` (or `k` `j` `h` `l`) | Move the selection by one card; the right pane follows |
+| `[` / `]` | Previous / next page of cards |
+| `↵` | Session mode: every key goes to claude, as in zoom. On the changes tab, read mode instead |
+| `Ctrl+Q` | (session mode) back to list mode |
+| `Tab` | Right pane: session → details → changes → session. `Shift+Tab` still cycles the permission mode |
+| `x` | Ask to stop the first orphan port. `y` stops it; `n` / `Esc` cancel. Every other key is ignored while the question shows |
+
+In session mode the fleet handler returns at once: only zoom's own keys
+(`Ctrl+Q`, `Ctrl+F`) are kept, as in section 3.
+
+Read mode (`↵` on the changes tab) shows one file's edits at a time. Only
+these keys work; every other key is ignored, so `Esc` does not open
+settings and `q` does not quit. `Ctrl+C` still quits.
+
+| Key | Action |
+|---|---|
+| `↑` `↓` (or `k` `j`) | Scroll one line |
+| `PgUp` / `PgDn` (or `Space`) | Scroll one page |
+| `←` `→` (or `h` `l`) | Previous / next changed file |
+| `Esc` / `Ctrl+Q` | Back to list mode |
+
 ## 2. Command bar (`:` or `/` active)
 
 The command-bar branch at the top of App.jsx's `useInput`. Overrides everything while active.
