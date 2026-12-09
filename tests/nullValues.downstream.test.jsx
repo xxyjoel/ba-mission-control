@@ -23,7 +23,7 @@ const sandbox = mkdtempSync(join(tmpdir(), 'mc-0420-null-'));
 process.env.MC_CONFIG_DIR = sandbox;
 
 const { default: Aggregate } = await import('../tui/Aggregate.jsx');
-const { default: Header } = await import('../tui/Header.jsx');
+const { default: Header, FleetInfo } = await import('../tui/Header.jsx');
 const { default: Dashboard } = await import('../tui/modals/Dashboard.jsx');
 const { CostStore } = await import('../tui/lib/costStore.js');
 const { syncFromSnapshot, getResumeRecord } = await import('../tui/lib/sessionStore.js');
@@ -81,13 +81,22 @@ test('Aggregate: an all-null fleet renders zero totals, never NaN', () => {
   assert.match(f, /cost·session \$0\.00/);
 });
 
-test('Header: over-threshold count ignores a null context; only the session count moves', () => {
-  const props = { threshold: 150_000, nowStr: '12:00:00', sessionStr: '00:01:00', theme, auth: null, version: 'v' };
-  const a = strip(frameOf(<Box width={240}><Header agents={claudeOnly} {...props} /></Box>));
-  const b = strip(frameOf(<Box width={240}><Header agents={mixed} {...props} /></Box>));
+test('Header: a null-valued slot moves only the live and work counts', () => {
+  // 0502: the one-line header; the over-threshold count moved to FleetInfo.
+  const props = { nowStr: '12:00:00', theme, width: 100 };
+  const a = strip(frameOf(<Box width={100}><Header agents={claudeOnly} {...props} /></Box>));
+  const b = strip(frameOf(<Box width={100}><Header agents={mixed} {...props} /></Box>));
+  assert.doesNotMatch(b, /NaN|null|undefined/);
+  assert.equal(b.replace('3 live', '2 live').replace('work 2', 'work 1'), a);
+});
+
+test('FleetInfo: over-threshold count ignores a null context; only the session count moves', () => {
+  const props = { threshold: 150_000, sessionStr: '00:01:00', theme, auth: null, version: 'v' };
+  const a = strip(frameOf(<Box width={240}><FleetInfo agents={claudeOnly} {...props} /></Box>));
+  const b = strip(frameOf(<Box width={240}><FleetInfo agents={mixed} {...props} /></Box>));
   assert.match(a, /ctx≥150\.0k 1\/2/);
   assert.match(b, /ctx≥150\.0k 1\/3/);
-  assert.equal(b.replace('3 sessions', '2 sessions').replace('work 2', 'work 1').replace('1/3', '1/2'), a);
+  assert.equal(b.replace('1/3', '1/2'), a);
 });
 
 test('Dashboard: Claude rows unchanged by a null-valued slot; its row shows placeholders, no NaN', (t) => {

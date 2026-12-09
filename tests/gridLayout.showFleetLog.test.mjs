@@ -81,7 +81,7 @@ test('the taller grid still fits the frame when the log is hidden', () => {
             termCols: 226, termRows, gridCols: 3, count, fleetLogLines: 10,
             windowsPerPane, focusedIndex: 0, showFleetLog: false,
           });
-          const total = 1 + 1
+          const total = 1   // 0502: one header row (the Aggregate row moved to the dashboard)
             + (L.rowsInPage * CARD_H)
             + (L.pageCount > 1 ? 1 : 0)
             + (L.dynamicFleetLogLines > 0 ? 1 + L.dynamicFleetLogLines : 0)

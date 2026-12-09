@@ -20,13 +20,14 @@ import assert from 'node:assert/strict';
 import { computeGridLayout, CARD_H, MAX_TOAST_ROWS } from '../tui/lib/gridLayout.js';
 
 // Reconstructs the fleet view's height from App.jsx's JSX, top to bottom:
-// Header, Aggregate, the card grid, the pager strip, the fleet-log header, the
-// log rows, FeedbackStrip, StatusBar.
+// Header, the card grid, the pager strip, the fleet-log header, the log rows,
+// FeedbackStrip, StatusBar. (0502: the header is one row for every provider
+// set; the Aggregate row moved to the dashboard.)
 function renderedHeight({ termCols, termRows, gridCols, count, fleetLogLines, windowsPerPane, toasts }) {
   const L = computeGridLayout({
     termCols, termRows, gridCols, count, fleetLogLines, windowsPerPane, focusedIndex: 0,
   });
-  const total = 1 + 1
+  const total = 1
     + (L.rowsInPage * CARD_H)
     + (L.pageCount > 1 ? 1 : 0)
     // App drops the log's header too when the budget reaches zero.

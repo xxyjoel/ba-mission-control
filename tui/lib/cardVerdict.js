@@ -14,11 +14,10 @@
 import { fmtDurShort } from './format.js';
 
 // fmtAge — a duration for the ↳ row. Days past 24 hours, so a job left
-// running over a weekend reads 2d18h, not 66h24m.
+// running over a weekend reads 2d18h, not 66h24m. (0497: fmtDurShort has the
+// day unit itself now; this stays as the row's named helper.)
 export function fmtAge(ms) {
-  const h = Math.floor(Math.max(0, ms || 0) / 3_600_000);
-  if (h < 24) return fmtDurShort(ms);
-  return `${Math.floor(h / 24)}d${h % 24}h`;
+  return fmtDurShort(ms);
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;

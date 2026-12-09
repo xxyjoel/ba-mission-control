@@ -43,7 +43,8 @@ test('launch model auto still has a ctx denominator (not ?%)', () => {
 
 test('missing uptime renders unknown, not a plausible zero', () => {
   const withOut = draw({ model: 'sonnet-4.6', resolvedModel: 'claude-sonnet-4-6' });
-  const withIn = draw({ model: 'sonnet-4.6', resolvedModel: 'claude-sonnet-4-6', spawnedAt: Date.now() - 3000 });
+  // 0497: ⧗ is worked time; workedMs is the measurement (spawnedAt no longer counts).
+  const withIn = draw({ model: 'sonnet-4.6', resolvedModel: 'claude-sonnet-4-6', workedMs: 3000 });
   assert.notEqual(withOut, withIn, 'a known uptime renders differently from an unknown one');
   assert.match(withOut, new RegExp('\\' + UNKNOWN), 'unknown uptime is marked');
 });

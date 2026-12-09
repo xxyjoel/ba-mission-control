@@ -53,6 +53,11 @@ function traceKey(where, input, key, extra) {
 // from 60fps to the reader but halves the React reconcile + terminal
 // blit work (and battery) during a heavy stream.
 const RENDER_INTERVAL_MS = 33;
+// 0504: the side panel's preview (passive: nobody is typing into it) paints at
+// most 10 times a second, like App's own coalescing (RENDER_COALESCE_MS).
+// At 30 fps a busy preview made the side layout write to the terminal about
+// 38 times a second, against 4.5 for the grid (measured in mock mode).
+const PASSIVE_RENDER_INTERVAL_MS = 100;
 
 // Esc closes zoom on a single tap — matches every other modal in mc.
 // Users who need to interrupt claude's streaming response use Ctrl+C
@@ -76,6 +81,10 @@ const RENDER_INTERVAL_MS = 33;
 //                        claude now so its native perm cycler works);
 //                        kept on the prop API for App.jsx symmetry.
 //   theme              — for the spinner / error fallback
+//   passive            — 0499: the side panel's list mode. Shows the session
+//                        read-only via agent.peekView(): never revives a
+//                        stopped claude, takes no keys, parks no cursor, and
+//                        does not close when claude exits.
 // boxOrigin — a mounted Ink element's top-left cell relative to Ink's output
 // origin: the sum of yoga's computed offsets up to the root, plus the root's
 // height. null before the first layout pass.
@@ -130,6 +139,7 @@ export default function PtyPane({
   // encroach on the conversation. Toggled by the hideClaudeUpdateBanner setting.
   hideUpdateBanner = true,
   onClaudeUpdate,
+  passive = false,
 }) {
   // PTY + emulator live across renders.
   const ptyRef  = useRef(null);
@@ -173,6 +183,8 @@ export default function PtyPane({
   // notice after zoom refused an Enter or a paste. Cleared on the next
   // accepted submit/paste.
   const [capNotice, setCapNotice] = useState(null);
+  // 0499: passive view of a session with no emulator (never started, or gone).
+  const [noView, setNoView] = useState(false);
 
   // Scroll mode. Activated by Ctrl+F (0x06). Not Ctrl+Y (Cursor chat picker)
   // and not Ctrl+B (New Session filesystem browse).
@@ -236,10 +248,18 @@ export default function PtyPane({
       // without attachZoomView — MockAgent included, so mock mode ran a real
       // claude. An agent without a zoom view (legacy stream-json Agent,
       // FLEET_USE_PTY=0) now gets the "PTY failed" message instead.
-      if (typeof agent?.attachZoomView !== 'function') {
-        throw new Error('zoom is not supported for this session (no attachZoomView)');
+      let session;
+      if (passive) {
+        // 0499: look, don't touch — peekView never revives a stopped claude.
+        session = typeof agent?.peekView === 'function' ? agent.peekView() : null;
+        if (!session?.term || !session?.cell) { setNoView(true); return () => { cancelled = true; }; }
+        setNoView(false);
+      } else {
+        if (typeof agent?.attachZoomView !== 'function') {
+          throw new Error('zoom is not supported for this session (no attachZoomView)');
+        }
+        session = agent.attachZoomView({ cols, rows });
       }
-      const session = agent.attachZoomView({ cols, rows });
       if (!session?.term || !session?.cell) {
         throw new Error('zoom view has no terminal');
       }
@@ -264,7 +284,7 @@ export default function PtyPane({
       };
       const scheduleRender = () => {
         if (cancelled || renderTimerRef.current) return;
-        const { paintNow, scheduleIn } = throttleDecision(Date.now(), renderLastRef.current, RENDER_INTERVAL_MS);
+        const { paintNow, scheduleIn } = throttleDecision(Date.now(), renderLastRef.current, passive ? PASSIVE_RENDER_INTERVAL_MS : RENDER_INTERVAL_MS);
         if (paintNow) { paint(); return; }
         renderTimerRef.current = setTimeout(() => {
           renderTimerRef.current = null;
@@ -318,7 +338,8 @@ export default function PtyPane({
         agent.on('change', onChange);
         followOffRef.current = () => agent.off?.('change', onChange);
       };
-      bindExit(session.pty);
+      // A passive view stays put when claude exits: the card says so.
+      if (!passive) bindExit(session.pty);
 
       // Event-driven repaints — fires only when xterm-headless has a
       // real change to surface. Three streams cover every state
@@ -372,9 +393,10 @@ export default function PtyPane({
       disposeRef.current = null;
     };
     // We intentionally only run this once per mount — size changes are
-    // handled by the resize effect below.
+    // handled by the resize effect below. 0499: switching between the passive
+    // and the typing view re-binds (peekView ↔ attachZoomView).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agent?.id]);
+  }, [agent?.id, passive]);
 
   // ── Resize ──────────────────────────────────────────────────────
   // 0404: an AGENT-OWNED emulator's geometry belongs to the fleet viewport
@@ -614,7 +636,7 @@ export default function PtyPane({
         try { agent.markUserSubmitted(); } catch {}
       }
     }
-  }, { isActive: focus });
+  }, { isActive: focus && !passive });
 
   // ── Render the visible viewport ─────────────────────────────────
   const term = termRef.current;
@@ -627,7 +649,8 @@ export default function PtyPane({
   // Cursor CLI already draws its own caret in the PTY — painting ours on
   // top yields two cursors (0420 product note). Claude's TUI often needs
   // the hard paint; only skip it when the agent says so.
-  const paintHardCursor = agent?.paintHardCursor !== false;
+  // 0499: a passive view shows no cursor — the user is not typing into it.
+  const paintHardCursor = !passive && agent?.paintHardCursor !== false;
   const cursorStyle = useMemo(() => ({
     backgroundColor: theme?.accent || 'cyan',
     color: theme?.bg || 'black',
@@ -760,7 +783,7 @@ export default function PtyPane({
   const fullscreenRef = useRef(false);
   fullscreenRef.current = Boolean(origin && stdout?.rows && origin.rootHeight >= stdout.rows);
   useEffect(() => nudgeFullscreenCursor(stdout, () => fullscreenRef.current), [stdout]);
-  setCursorPosition(view?.cursor && origin
+  setCursorPosition(!passive && view?.cursor && origin
     ? { x: origin.x + view.cursor.x, y: origin.y + view.cursor.y }
     : undefined);
   // The first render has no layout yet; render once more after it so an idle
@@ -775,6 +798,14 @@ export default function PtyPane({
       <Box flexDirection="column" width={cols} height={rows}>
         <Text color={theme?.red || 'red'}>PTY failed: {error}</Text>
         <Text color={theme?.dim || 'gray'}>press Ctrl+Q to close</Text>
+      </Box>
+    );
+  }
+
+  if (passive && noView) {
+    return (
+      <Box width={cols} height={rows} flexDirection="column">
+        <Text color={theme?.dim || 'gray'}>(claude is not running in this slot · ↵ to start it)</Text>
       </Box>
     );
   }

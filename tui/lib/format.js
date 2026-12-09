@@ -208,10 +208,15 @@ export function padCol(s, width) {
 
 // 0464: `seconds: false` drops the seconds field (HH:MM). App uses it while the
 // fleet is idle so the header changes at most once a minute.
+// 0497: local time. This used toISOString / getUTC*, so the header clock and
+// the fleet log showed UTC — 15:55 on a machine whose clock read 09:55 CST.
 export function fmtClock(ts, use24 = true, { seconds = true } = {}) {
   const d = new Date(ts);
-  if (use24) return d.toISOString().slice(11, seconds ? 19 : 16);
-  let h = d.getUTCHours(), m = d.getUTCMinutes(), s = d.getUTCSeconds();
+  let h = d.getHours(), m = d.getMinutes(), s = d.getSeconds();
+  if (use24) {
+    const hh = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    return seconds ? `${hh}:${String(s).padStart(2, '0')}` : hh;
+  }
   const ap = h >= 12 ? 'PM' : 'AM';
   h = h % 12 || 12;
   const ss = seconds ? `:${String(s).padStart(2, '0')}` : '';
@@ -303,6 +308,25 @@ export function humanize(text) {
   return out;
 }
 
+// 0505: one line of code from a file, made safe to draw. Unlike humanize() it
+// keeps the text as written (no path, id or {…} shortening, indentation kept):
+// it only removes escape sequences and control characters, so a file cannot
+// write to the clipboard (OSC 52), retitle the window or move the cursor, and
+// it turns a tab into two spaces and a stray CR or LF into one space.
+export function cleanCodeLine(text) {
+  if (text == null) return '';
+  let out = String(text);
+  out = out.replace(C1_STR_RX, '');
+  out = out.replace(OSC_RX, '');
+  out = out.replace(DCS7_RX, '');
+  out = out.replace(CSI_RX, '');
+  out = out.replace(C1_CSI_RX, '');
+  out = out.replace(ESCSEQ_RX, '');
+  out = out.replace(/\t/g, '  ');
+  out = out.replace(/[\r\n]/g, ' ');
+  return out.replace(CTRL_RX, '');
+}
+
 // 0464: `seconds: false` returns HH:MM (the header's idle session timer).
 // A negative span (a clock sampled before the start stamp) reads as 0, not
 // "-1:-1" (review of 0464).
@@ -315,14 +339,45 @@ export function fmtDuration(ms, { seconds = true } = {}) {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}${ss}`;
 }
 
-// Compact, variable-length duration for stat chips — "2h14m", "12m", "45s".
-// Unlike fmtDuration (fixed HH:MM:SS), this drops leading zero units so a
-// card's vitals row stays short. Negative/NaN → "0s".
+// localZoneName — 0497: the short name of this machine's time zone ("CST"),
+// for the label beside the header clock now that fmtClock shows local time.
+// Falls back to "local" where Intl cannot name it.
+export function localZoneName(ts = Date.now()) {
+  try {
+    const part = new Intl.DateTimeFormat(undefined, { timeZoneName: 'short' })
+      .formatToParts(new Date(ts)).find(p => p.type === 'timeZoneName');
+    return part?.value ? String(part.value).slice(0, 8) : 'local';
+  } catch { return 'local'; }
+}
+
+// workedTimeMs — 0497: how long claude has worked in this session: every
+// finished turn (workedMs, from the transcript) plus the turn running now.
+// null when the transcript has not been read, so the card shows unknown
+// rather than a plausible 0s (the 0409 rule).
+export function workedTimeMs(agent, now = Date.now()) {
+  if (!agent || agent.workedMs == null || !Number.isFinite(agent.workedMs)) return null;
+  const running = Number.isFinite(agent.turnStartTs) && agent.turnStartTs > 0 && agent.turnStartTs <= now
+    ? now - agent.turnStartTs : 0;
+  return agent.workedMs + running;
+}
+
+// conversationAgeMs — how old the conversation is: from its first transcript
+// record (0409), else the agent's spawn. null when neither is known.
+export function conversationAgeMs(agent, now = Date.now()) {
+  const from = agent?.sessionStartedAt || agent?.spawnedAt || null;
+  return from ? Math.max(0, now - from) : null;
+}
+
+// Compact, variable-length duration for stat chips — "1d05h", "2h14m", "12m",
+// "45s". Unlike fmtDuration (fixed HH:MM:SS), this drops leading zero units so
+// a card's vitals row stays short. Days from 24 hours on (0497): the card
+// timer read "1464h00m" for a long conversation. Negative/NaN → "0s".
 export function fmtDurShort(ms) {
   const sec = Math.max(0, Math.floor((ms || 0) / 1000));
   const h = Math.floor(sec / 3600);
   const m = Math.floor((sec % 3600) / 60);
   const s = sec % 60;
+  if (h >= 24) return `${Math.floor(h / 24)}d${String(h % 24).padStart(2, '0')}h`;
   if (h > 0) return `${h}h${String(m).padStart(2, '0')}m`;
   if (m > 0) return `${m}m`;
   return `${s}s`;

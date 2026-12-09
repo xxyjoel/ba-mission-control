@@ -19,6 +19,8 @@ const base = {
   sessionId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', permissionMode: 'default',
   turnCount: 0, messageCount: 0,
   sessionStartedAt: GOLDEN_NOW - 5000, spawnedAt: GOLDEN_NOW - 5000, stateSince: GOLDEN_NOW - 3000,
+  // 0497: ⧗ reads worked time now; 5 s keeps the golden bytes unchanged.
+  workedMs: 5000,
   todos: [], tail: [], activeSubagents: [],
 };
 

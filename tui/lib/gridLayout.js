@@ -27,8 +27,9 @@ export const MIN_CARD_W = 34;
 // a row wrapping. Used only when the terminal itself is narrower than
 // MIN_CARD_W + 2.
 const MIN_CARD_W_ABS = 20;
+// 0502: the header is ONE row for every provider set (tui/lib/headerModel.js).
+// The Aggregate row moved to the dashboard, so it no longer costs a row here.
 const HEADER_H = 1;
-const AGG_H = 1;
 // Most toasts App.jsx will keep alive at once — pushToast drops all but the
 // newest MAX_TOAST_ROWS, and FeedbackStrip renders one row each. Exported so
 // the two cannot drift: this number IS the strip's height budget.
@@ -105,7 +106,7 @@ export function computeGridLayout({
   // and the settings-page minimum of 4 lines held the bill at 5 rows the grid
   // could not have; App's flex spacer drew them as blank screen.
   const fleetLogH = showFleetLog ? FLEETLOG_HEAD_H + fleetLogLines : 0;
-  const chromeH = HEADER_H + AGG_H + FEEDBACK_H + STATUS_H + fleetLogH + PAGER_H;
+  const chromeH = HEADER_H + FEEDBACK_H + STATUS_H + fleetLogH + PAGER_H;
   const gridBudgetH = Math.max(CARD_H, trows - chromeH);
   const rowsThatFit = Math.max(1, Math.floor(gridBudgetH / CARD_H));
 
@@ -129,7 +130,7 @@ export function computeGridLayout({
   // absorbed by a flex spacer in App.jsx (below the log, above the toasts) so
   // the status bar stays pinned to the terminal's bottom edge.
   const pagerActual = pageCount > 1 ? PAGER_H : 0;
-  const fixedH = HEADER_H + AGG_H + (rowsInPage * CARD_H) + pagerActual
+  const fixedH = HEADER_H + (rowsInPage * CARD_H) + pagerActual
     + FEEDBACK_H + STATUS_H + (showFleetLog ? FLEETLOG_HEAD_H : 0);
   const remainingH = Math.max(0, trows - fixedH);
   // No floor. This was Math.max(4, remainingH), which kept four log lines even

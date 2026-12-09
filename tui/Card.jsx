@@ -27,39 +27,13 @@
 import React from 'react';
 import { Box, Text } from 'ink';
 import { modelColor, resolveAgentModel } from './lib/models.js';
-import { barCells, sparkLine, fmtK, fmtMem, trunc, humanize, fmtDurShort, UNKNOWN, UNMEASURED, fmtMoneyMeasured, fmtKMeasured } from './lib/format.js';
+import { barCells, sparkLine, fmtK, fmtMem, trunc, humanize, fmtDurShort, workedTimeMs, UNKNOWN, UNMEASURED, fmtMoneyMeasured, fmtKMeasured } from './lib/format.js';
 import { readProjectHealth, healthColor, healthScoreText } from './lib/projectHealth.js';
 import { triageVerdict, backgroundRowText } from './lib/cardVerdict.js';
+import { STATUS_GLYPH, statusColor, pendingApproval } from './lib/cardStatus.js';
 
-const STATUS_GLYPH = { working: '●', waiting: '◉', idle: '○', paused: '⏸', error: '✕', empty: '+' };
-
-function statusColor(status, theme, isApproval) {
-  if (isApproval)           return theme.red;
-  if (status === 'working') return theme.accent;
-  if (status === 'waiting') return theme.yellow;
-  if (status === 'error')   return theme.red;
-  return theme.dim;
-}
-
-// Look back through the recent tail for an approval-kind awaiting prompt.
-// A separate kind ('approval') exists alongside binary / single-select /
-// multi-select because permission requests have a different visual
-// urgency: silently dead-ending an approval breaks the user's workflow,
-// so the card surfaces a louder red `APPROVE?` marker so the slot is
-// findable even when the user is zoomed into another agent.
-function pendingApproval(agent) {
-  if (agent.status !== 'waiting') return null;
-  // 0490: when the status came from claude's own file, approval comes only
-  // from the permission hook, never from reading claude's text.
-  if (agent.statusExact) return agent.approvalWaiting ? { kind: 'approval' } : null;
-  const tail = agent.tail || [];
-  for (let i = tail.length - 1; i >= 0; i--) {
-    const l = tail[i];
-    if (l && l.awaitingPrompt && l.awaitingPrompt.kind === 'approval') return l.awaitingPrompt;
-    if (l && l.awaitingPrompt) return null; // newer prompt of a different kind wins
-  }
-  return null;
-}
+// 0499: STATUS_GLYPH, statusColor and pendingApproval moved to
+// tui/lib/cardStatus.js so the side panel's compact card reads the same rules.
 
 // Map our border style preference to Ink's border presets. "rounded" → 'round',
 // "sharp" → 'single', "double" → 'double'. Focused always switches to bold.
@@ -331,16 +305,14 @@ export default function Card({ agent, focused, threshold, warnPct, borderStyle, 
   // agent always carries both (PtyAgent stamps them in its constructor), so
   // these branches only fire on a snapshot that lost the field; say so.
   //
-  // 0409: the ⧗ hourglass answers "how old is this CONVERSATION", so it reads
-  // sessionStartedAt — the first record in the session transcript. spawnedAt
-  // measures the agent OBJECT's life, which a resume or a Mission Control
-  // restart re-stamps: seven slots relaunched from a saved set all showed the
-  // same one-second uptime for conversations days apart. spawnedAt stays as
-  // the fallback for the legacy Agent path and for a session whose transcript
-  // isn't readable yet; neither present still renders UNKNOWN, never 0s.
+  // 0497: the ⧗ hourglass is the time claude WORKED: the sum of the
+  // transcript's turn lengths plus the turn running now. It used to be the
+  // conversation's age (0409), which read "1464h00m" for a two-month-old
+  // conversation that ran 29 hours. The age now shows in the side panel's
+  // header and in zoom. Not read yet still renders UNKNOWN, never 0s.
   const now       = Date.now();
-  const convoFrom = agent.sessionStartedAt || agent.spawnedAt || null;
-  const uptime    = convoFrom ? fmtDurShort(now - convoFrom) : UNKNOWN;
+  const workedMs  = workedTimeMs(agent, now);
+  const uptime    = workedMs != null ? fmtDurShort(workedMs) : UNKNOWN;
   const stateAge  = agent.stateSince ? fmtDurShort(now - agent.stateSince) : UNKNOWN;
 
   // ── Triage line ──────────────────────────────────────────────

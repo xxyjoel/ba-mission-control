@@ -16,7 +16,7 @@ import { probeAuth, authSummary } from './lib/auth.js';
 import { versionLine } from './lib/version.js';
 import { isSandboxed, getConfigDir } from './lib/configDir.js';
 import { loadSettings } from './lib/settings.js';
-import { zoomBodyDims } from './lib/zoomGeometry.js';
+import { fleetViewportDims } from './lib/sideLayout.js';
 import { syncFromSnapshot, setQuitMode, pruneSessions, setStoreReadOnly } from './lib/sessionStore.js';
 import { acquireInstanceLock, releaseInstanceLock, tightenStateModes } from './lib/instanceLock.js';
 import { reapOrphanedPaused, createPausedWatcher } from './lib/pausedPids.js';
@@ -174,7 +174,9 @@ if (lock.ok) {
 // print twice (once narrow, once full width). See tui/lib/zoomGeometry.js.
 const fleet = new Fleet({
   slots: bootSettings.maxSlots,
-  viewport: zoomBodyDims(process.stdout.columns || 180, process.stdout.rows || 50),
+  // 0499: the side layout sizes every PTY to its pane instead (one size per
+  // terminal size and layout, still fixed before the first spawn).
+  viewport: fleetViewportDims(bootSettings.layout, process.stdout.columns || 180, process.stdout.rows || 50, bootSettings.powerColumn),
   // 0420: Cursor slots — factory minting create-chat when sessionId is absent.
   agentFactories: { cursor: createCursorAgent },
 });

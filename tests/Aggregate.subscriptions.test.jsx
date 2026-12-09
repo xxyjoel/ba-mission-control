@@ -6,8 +6,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { render } from 'ink-testing-library';
 import Aggregate from '../tui/Aggregate.jsx';
-import Header from '../tui/Header.jsx';
+import Header, { FleetInfo } from '../tui/Header.jsx';
 import { THEMES } from '../tui/lib/themes.js';
+import { localZoneName } from '../tui/lib/format.js';
 
 const theme = THEMES.bluearch || Object.values(THEMES)[0];
 const stripAnsi = (t) => String(t || '').replace(/\u001b\[[0-9;]*m/g, '');
@@ -127,54 +128,76 @@ test('enabled-but-not-yet-ok Cursor still gets an Aggregate row', () => {
   assert.match(f, /✕\s*cursor|not signed in/, 'cursor shows disconnected');
 });
 
-test('Header multi-sub says all sessions (no CC/CUR chips)', () => {
+test('Header (0502) is one line with Cursor on, and fits the 100-column test terminal', () => {
+  // ink-testing-library draws at 100 columns; App passes the real width.
   const f = stripAnsi(render(
     <Header
-      agents={[agent(), agent({ id: 'a2', slot: 2, provider: 'cursor' })]}
-      threshold={160000}
+      agents={[agent(), agent({ id: 'a2', slot: 2, provider: 'cursor', costSession: 0.4 })]}
       nowStr="12:00"
-      sessionStr="1m"
       theme={theme}
-      auth={{ ok: true, email: 'j@x.com', subscription: 'max' }}
+      width={100}
+      usage={usage}
+      fmtReset={fmtReset}
+      weekCost={12}
       subscriptions={[
         { id: 'claude', short: 'CC', ok: true, detail: 'max' },
         { id: 'cursor', short: 'CUR', ok: true, detail: 'c@x.com' },
       ]}
     />,
-    WIDE,
   ).lastFrame());
-  assert.match(f, /all sessions/, 'fleet label');
-  assert.match(f, /session\s+1m/, 'session timer early');
-  assert.match(f, /UTC\s+12:00/, 'UTC clock early');
+  assert.equal(f.split('\n').length, 1, 'one row, with two providers');
+  assert.ok(f.trimEnd().length <= 100, f);
+  assert.match(f, /2 live/, 'fleet count');
+  assert.match(f, /12:00/, 'the clock survives a narrow row');
+  assert.match(f, /plan 5h 42%/, "Claude's plan use");
   assert.doesNotMatch(f, /\bCC\b/, 'no CC chip on header');
   assert.doesNotMatch(f, /\bCUR\b/, 'no CUR chip on header');
 });
 
-test('Header Claude-only keeps legacy path (no short CC/CUR chips)', () => {
+test('Header (0502) shows no Cursor cell while Cursor is signed out', () => {
   const f = stripAnsi(render(
     <Header
       agents={[agent()]}
-      threshold={160000}
       nowStr="12:00"
+      theme={theme}
+      width={160}
+      subscriptions={[
+        { id: 'claude', short: 'CC', ok: true, detail: 'max' },
+        { id: 'cursor', short: 'CUR', ok: false, detail: 'not signed in' },
+      ]}
+    />,
+    WIDE,
+  ).lastFrame());
+  assert.equal(f.split('\n').length, 1);
+  assert.doesNotMatch(f, /cursor|not signed in/);
+});
+
+test('FleetInfo (0502) keeps what left the header: session time, sign-in and plan name', () => {
+  const f = stripAnsi(render(
+    <FleetInfo
+      agents={[agent()]}
+      threshold={160000}
       sessionStr="1m"
       theme={theme}
+      version="1.2.9"
       auth={{ ok: true, email: 'joel@example.com', subscription: 'max' }}
       subscriptions={[{ id: 'claude', short: 'CC', ok: true, detail: 'max' }]}
     />,
     WIDE,
   ).lastFrame());
-  assert.match(f, /sessions/, 'ops strip present');
-  assert.doesNotMatch(f, /all sessions/, 'single-sub keeps N sessions wording');
-  assert.doesNotMatch(f, /\bCC\b/, 'single-sub does not switch to short chips');
-  assert.doesNotMatch(f, /\bCUR\b/, 'no cursor chip when only claude');
+  assert.match(f, /\[1\.2\.9\]/, 'version');
+  assert.match(f, /session\s+1m/, 'session timer');
+  assert.match(f, /joel@example\.com/, 'sign-in');
+  assert.match(f, /· max/, 'plan name');
+  assert.match(f, /status NOMINAL/, 'status word');
+  assert.doesNotMatch(f, /\bCC\b|\bCUR\b/, 'no chips');
 });
 
-test('Header hides ctx≥ counter when no live sessions', () => {
+test('FleetInfo hides the ctx≥ counter when no live sessions', () => {
   const f = stripAnsi(render(
-    <Header
+    <FleetInfo
       agents={[]}
       threshold={600000}
-      nowStr="12:00"
       sessionStr="1m"
       theme={theme}
       auth={{ ok: true, email: 'j@x.com' }}
