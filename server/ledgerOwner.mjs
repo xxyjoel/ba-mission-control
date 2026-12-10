@@ -43,6 +43,11 @@ const REFUSAL_RX = new RegExp(
     // then "auto-restart exhausted — leaving slot errored", while the
     // conversation was alive the whole time.
     'belongs to another running claude code session',
+    // claude 2.1.341 (measured 2026-12-09, slots 2 and 4 after an mc
+    // restart): "That session is running in the background (7543d1d8). Run
+    // `claude attach 7543d1d8` to open it, or `claude stop 7543d1d8` first to
+    // resume it here." The short id in parentheses keeps it narrow.
+    'session is running in the background \\([0-9a-f]{8}\\)',
     // The generic lock wording the same binary uses for a worktree or file
     // lock, kept narrow so it cannot match ordinary prose.
     'locked by another process',
@@ -51,7 +56,9 @@ const REFUSAL_RX = new RegExp(
 export function classifyEarlyExit(probeBuf, msSinceSpawn, windowMs = 20_000) {
   if (!probeBuf) return null;
   if (!(msSinceSpawn >= 0 && msSinceSpawn <= windowMs)) return null;
-  return REFUSAL_RX.test(probeBuf) ? 'held-by-agent' : null;
+  // The probe is raw PTY output: colour codes can sit between words.
+  const text = String(probeBuf).replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/\s+/g, ' ');
+  return REFUSAL_RX.test(text) ? 'held-by-agent' : null;
 }
 
 /**

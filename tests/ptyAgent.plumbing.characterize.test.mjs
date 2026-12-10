@@ -547,13 +547,35 @@ test('exit with code null: not transient → session ended', (t) => {
   assert.equal(agent.restartTimer, null);
 });
 
-test('held-by-agent refusal within the spawn window: error, no restart, remediation text', (t) => {
+test('0507: held-by-agent refusal → the slot attaches to the background session', (t) => {
   const { agent, spawn } = makeAgent(t);
   agent.start();
   const p = spawn.spawned[0];
+  // claude 2.1.341's wording, with the colour codes the PTY carries.
+  p.fireData(`\x1b[31mThat session is running in the background (${SID.slice(0, 8)}). Run \`claude attach ${SID.slice(0, 8)}\` to open it.\x1b[39m\r\n`);
+  t.mock.timers.tick(1000);
+  p.fireExit({ exitCode: 1 });
+  assert.equal(agent.attachTo, SID.slice(0, 8));
+  assert.equal(agent.restartCount, 0, 'the restart budget is not spent');
+  assert.match(tailTexts(agent).at(-1), /^sys:conversation is in claude background session .* — attaching$/);
+  t.mock.timers.tick(500);
+  assert.equal(spawn.spawned.length, 2);
+  assert.deepEqual(spawn.spawned[1]._args, ['attach', SID.slice(0, 8)]);
+  assert.match(tailTexts(agent).at(-1), /^sys:attach pid=\d+ background session=/);
+});
+
+test('held-by-agent refusal of the attach too: error, no restart, remediation text', (t) => {
+  const { agent, spawn } = makeAgent(t);
+  agent.start();
+  spawn.spawned[0].fireData('Error: session is held by a background agent\r\n');
+  t.mock.timers.tick(1000);
+  spawn.spawned[0].fireExit({ exitCode: 1 });
+  t.mock.timers.tick(500);
+  const p = spawn.spawned[1];
   p.fireData('Error: session is held by a background agent\r\n');
   t.mock.timers.tick(1000);
   p.fireExit({ exitCode: 1 });
+  assert.equal(spawn.spawned.length, 2);
   assert.equal(agent.status, 'error');
   assert.equal(agent.restartTimer, null);
   assert.equal(agent.activity, 'held by a background session — not retrying');

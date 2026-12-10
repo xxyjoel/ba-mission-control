@@ -603,6 +603,19 @@ test('bg-agent claim on exit: actionable error, NO restart budget burned', () =>
   const pty = fake.spawned[0];
   pty.fireData('Session abc is currently running as a background agent (bg). Use `claude agents` to find and attach to it.');
   pty.fireExit({ exitCode: 1 });
+  // 0507: the first refusal opens the background session with `claude attach`
+  // (no restart budget spent). Only a refused attach errors the slot.
+  assert.equal(p.attachTo, 'aaaaaaaa');
+  {
+    assert.equal(p.restartCount || 0, 0, 'the attach does not spend the restart budget');
+    clearTimeout(p.restartTimer);
+    p.restartTimer = null;
+    p.start();
+    const attach = fake.spawned.at(-1);
+    assert.deepEqual(attach._args, ['attach', p.attachTo]);
+    attach.fireData('Session abc is currently running as a background agent (bg).');
+    attach.fireExit({ exitCode: 1 });
+  }
   assert.equal(p.status, 'error');
   assert.equal(p.restartTimer, null, 'no auto-restart scheduled — every retry fails identically');
   const tail = p.tail.map((l) => l.text).join('\n');

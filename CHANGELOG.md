@@ -33,6 +33,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 - A slot whose transcript, hook status or sub-agent file cannot be opened,
   or whose restart fails to spawn, no longer exits mc.
+- A slot whose conversation claude holds in a background session no longer
+  restarts into claude's refusal and errors. mc opens that session in the
+  slot with `claude attach`. claude 2.1.341 changed the refusal's wording to
+  "That session is running in the background (<id>)", and mc now recognizes
+  it.
 
 ## [1.2.9] — 2026-11-28
 

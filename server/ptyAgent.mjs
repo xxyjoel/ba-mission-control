@@ -240,6 +240,10 @@ export class PtyAgent extends PtyCore {
     this.permissionMode = permissionMode;
     this.sessionId = sessionId || randomUUID();
     this.resuming = !!resume;
+    // 0507: the short id of the claude background session this slot shows
+    // through `claude attach`, or null. Set when claude refuses `--resume`
+    // because its background service holds the conversation.
+    this.attachTo = null;
     this._siblingSids = siblingSids;
 
     // UI-visible state — must match Agent.toJSON shape exactly.
@@ -344,6 +348,15 @@ export class PtyAgent extends PtyCore {
     let modelArg = MODEL_ARG[this.model] || this.model;
     const resolvedEntry = this.resolvedModel ? modelByCli(this.resolvedModel) : null;
     if (resolvedEntry) modelArg = resolvedEntry.cliModel;
+    // 0507: the conversation lives in a claude background session. `claude
+    // attach <id8>` opens it in this PTY; the background session keeps its
+    // own model, mode and hook settings (mc's hooks are in its respawn flags),
+    // so nothing else goes on the argv.
+    if (this.attachTo) {
+      const spec = { bin: this._bin || CLAUDE_BIN, args: ['attach', this.attachTo], modelArg: null };
+      if (this._envOverlay) spec.env = { ...childEnv(), ...this._envOverlay };
+      return spec;
+    }
     const sessionFile = claudeSessionPath({ cwd: this.cwd, sessionId: this.sessionId });
     const args = [];
     // R14: --resume only works after claude flushed the session JSONL.
@@ -396,11 +409,13 @@ export class PtyAgent extends PtyCore {
     this.claudeState = null;
     this.permissionPending = null;
     this.openTools.clear();
-    const kind = this.resuming ? 'resume' : 'spawn';
+    const kind = this.attachTo ? 'attach' : this.resuming ? 'resume' : 'spawn';
     dlog('pty', kind, { slot: this.slot, pid: this.pty?.pid, model: modelArg, sid: String(this.sessionId).slice(0, 8) });
     this.appendTail({
       kind: 'sys',
-      text: `${kind} pid=${this.pty.pid} model=${modelArg} cwd=${this.cwd}${this.resuming ? ` session=${this.sessionId.slice(0, 8)}` : ''}`,
+      text: this.attachTo
+        ? `attach pid=${this.pty.pid} background session=${this.attachTo} cwd=${this.cwd}`
+        : `${kind} pid=${this.pty.pid} model=${modelArg} cwd=${this.cwd}${this.resuming ? ` session=${this.sessionId.slice(0, 8)}` : ''}`,
     });
     // 0333: the claude version this process launched on (cached probe —
     // refreshed by `:update`). Live processes keep their inode across
@@ -470,6 +485,29 @@ export class PtyAgent extends PtyCore {
     // the exit landing within seconds of spawn so replayed conversation
     // prose can never suppress a genuine crash-restart.
     if (classifyEarlyExit(this._spawnProbeBuf, Date.now() - (this._spawnTs || 0)) === 'held-by-agent') {
+      // 0507: claude holds the conversation in a background session. Open
+      // that session in this slot with `claude attach` instead of erroring.
+      // Once only: if the attach is refused too, fall through to the error.
+      const id8 = String(this.sessionId || '').slice(0, 8).toLowerCase();
+      if (!this.attachTo && /^[0-9a-f]{8}$/.test(id8)) {
+        this.attachTo = id8;
+        this.appendTail({ kind: 'sys', text: `conversation is in claude background session ${id8} — attaching` });
+        this.activity = 'attaching to its background session';
+        this.status = 'working';
+        this.lastEventTs = Date.now();
+        this.emit('change');
+        this.restartTimer = setTimeout(() => {
+          this.restartTimer = null;
+          if (this.killed) return;
+          try { this.start(); } catch (e) {
+            dlog('pty', 'attach spawn failed', { slot: this.slot, msg: e?.message });
+            this.appendTail({ kind: 'err', text: `attach failed: ${e?.message || e} — K clears the slot` });
+            this.status = 'error';
+            this.emit('change');
+          }
+        }, 500);
+        return true;
+      }
       const owner = findLedgerOwner(this.sessionId);
       const ownerStr = owner
         ? `background agent is ${owner.state}${owner.tempo ? ` (${owner.tempo})` : ''}${owner.detail ? ` — "${owner.detail}"` : ''}`
