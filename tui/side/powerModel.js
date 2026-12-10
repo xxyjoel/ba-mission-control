@@ -2,7 +2,9 @@
 //
 // Two sections: the whole Mac on top, the sessions' share of it below.
 //
-//   SYSTEM ──────────────────────────────────  ← Wattchdog: the whole Mac
+//   SYSTEM ──────────────────────────────────  ← the whole Mac: mc's own
+//                                                 reading (server/macPower.mjs),
+//                                                 or Wattchdog's while fresh
 //   total 14.2 W ▃▃▄▄▃▃▄▅▆▅▄▄▃▃▃▄▄▅▅▄▃▃▄▄▃
 //   chip 9.5 W · rest 4.7 W
 //   battery 71%  3h41m left  32°C  −14.16 W
@@ -101,7 +103,7 @@ const avgLast = (vals, n) => {
 };
 
 // powerLines — the column's rows and its footer.
-//   wd        parseWattchdog() data or null
+//   wd        parseWattchdog() data, MacPower.sample() data (source 'mc'), or null
 //   wdState   'fresh' | 'stale' | 'gone'
 //   agents    the fleet's agents (live ones are used)
 //   selectedId  the selected session's id
@@ -114,8 +116,13 @@ export function powerLines({ wd, wdState, agents = [], selectedId, scan, hist, t
   const W = Math.max(10, width | 0);
   const live = (agents || []).filter(a => a && a.status !== 'empty');
   const haveWd = !!wd && wdState !== 'gone';
-  const app = haveWd ? findApp(wd, termApp) : null;
+  const own = haveWd && wd.source === 'mc';
   const sysW = haveWd && Number.isFinite(wd.systemWatts) ? wd.systemWatts : null;
+  // 0508: mc's own reading has no per-app watts, so the sessions' ≈ watts are
+  // their share of the whole Mac's CPU, applied to the whole Mac's watts.
+  const app = !haveWd ? null
+    : own ? (sysW != null && Number.isFinite(wd.cpuPercent) ? { name: 'Mac', watts: sysW, cpuPercent: wd.cpuPercent } : null)
+    : findApp(wd, termApp);
 
   // A section label with a rule to the right edge.
   const rule = (label) => [
@@ -141,7 +148,7 @@ export function powerLines({ wd, wdState, agents = [], selectedId, scan, hist, t
   } else if (haveWd) {
     sysTotal = [{ text: 'total —', tone: 'dim' }];
   } else {
-    sysTotal = [{ text: "Wattchdog isn't running", tone: 'dim' }];
+    sysTotal = [{ text: 'reading the Mac\'s power…', tone: 'dim' }];
     sysChip = [{ text: "CPU and memory below are mc's own", tone: 'faint' }];
   }
   const b = haveWd ? wd.battery : null;
@@ -331,7 +338,10 @@ export function powerLines({ wd, wdState, agents = [], selectedId, scan, hist, t
     return out;
   });
 
-  const footer = !haveWd ? 'watts need Wattchdog running'
+  const footer = !haveWd ? 'no power reading yet'
+    : own ? (sysW == null ? 'no battery gauge: watts unknown'
+      : app ? "≈ W: CPU share of the Mac's watts"
+      : '≈ after the second reading')
     : !termApp ? '≈ unknown: terminal app not detected'
     : !app ? `≈ unknown: ${clean(termApp, 12)} is not in the top 10`
     : `≈ an estimate: ${clean(termApp, 12)}'s watts by CPU`;

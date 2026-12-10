@@ -47,6 +47,7 @@ import SideList from './side/SideList.jsx';
 import SidePane from './side/SidePane.jsx';
 import { ProcWatch, SCAN_EVERY_MS } from '../server/procTree.mjs';
 import { readWattchdog, wattchdogState, terminalAppName, WATTCHDOG_READ_EVERY_MS } from '../server/wattchdog.mjs';
+import { MacPower, MAC_POWER_READ_EVERY_MS } from '../server/macPower.mjs';
 import PowerColumn from './side/PowerColumn.jsx';
 import { pushPowerSample } from './side/powerModel.js';
 import { orphanConfirmParts } from './side/detailsLines.js';
@@ -306,6 +307,9 @@ export default function App({
   // 0503: the power column — Wattchdog's last snapshot ({data, mtimeMs}) and
   // each session's CPU / memory history from the process scans.
   const [wattchdog, setWattchdog] = useState(null);
+  // 0508: mc's own reading of the Mac's power (MacPower.sample() data).
+  const [macPower, setMacPower] = useState(null);
+  const macPowerRef = useRef(null);
   const [powerHist, setPowerHist] = useState(() => new Map());
   const termAppRef = useRef(terminalAppName());
   const [helpView, setHelpView] = useState('main'); // which section Help should highlight
@@ -1053,6 +1057,27 @@ export default function App({
     };
     read();
     const t = setInterval(read, WATTCHDOG_READ_EVERY_MS);
+    return () => { stopped = true; clearInterval(t); };
+  }, [powerDrawn]);
+
+  // 0508: mc's own power reading (one `ioreg` every MAC_POWER_READ_EVERY_MS),
+  // only while the power column is drawn. The sampler keeps its history and
+  // CPU baseline across hide/show.
+  useEffect(() => {
+    if (!powerDrawn) return undefined;
+    if (!macPowerRef.current) macPowerRef.current = new MacPower();
+    let stopped = false;
+    let inflight = false;
+    const read = () => {
+      if (inflight) return;
+      inflight = true;
+      macPowerRef.current.sample()
+        .then((r) => { if (!stopped) setMacPower(r); })
+        .catch(() => {})
+        .finally(() => { inflight = false; });
+    };
+    read();
+    const t = setInterval(read, MAC_POWER_READ_EVERY_MS);
     return () => { stopped = true; clearInterval(t); };
   }, [powerDrawn]);
 
@@ -3062,8 +3087,11 @@ export default function App({
                 width={SIDE_POWER_W}
                 height={bodyH}
                 theme={theme}
-                wd={wattchdog?.data || null}
-                wdState={wattchdogState(wattchdog?.data, Date.now())}
+                // 0508: Wattchdog's snapshot only while fresh (it has the
+                // chip and per-app watts); otherwise mc's own reading.
+                {...(wattchdogState(wattchdog?.data, Date.now()) === 'fresh'
+                  ? { wd: wattchdog.data, wdState: 'fresh' }
+                  : { wd: macPower, wdState: macPower ? 'fresh' : 'gone' })}
                 agents={agents}
                 selectedId={sideSelected?.id || null}
                 scan={procScan}

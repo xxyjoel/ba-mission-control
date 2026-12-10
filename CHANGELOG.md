@@ -21,8 +21,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     uncommitted in its folder. `↑` `↓` still move between cards. `↵` steps
     in to read: `↑` `↓` / `PgUp` `PgDn` scroll, `←` `→` change file, `Esc`
     steps back.
-- A power column from 180 columns: the Mac's power from Wattchdog on top,
-  the sessions' share of it below.
+- A power column from 180 columns: the Mac's power on top, the sessions'
+  share of it below. mc reads the Mac's watts and battery itself from the
+  battery gauge. Wattchdog, when it runs, adds the chip's watts and the top
+  apps.
 - The card timer shows the time claude worked. Clocks show local time.
 - Plan usage numbers say when they are old.
 

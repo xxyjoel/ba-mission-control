@@ -1,6 +1,7 @@
 // tui/side/PowerColumn.jsx — 0503: the side layout's third column.
 //
-//   ╭ POWER ────────────────── Wattchdog ╮   ← title row ("45s old" when stale)
+//   ╭ POWER ───────────────────────── mc ╮   ← title row: the source ('mc' or
+//                                              'Wattchdog'; "45s old" when stale)
 //   │ SYSTEM ─────────────────────────── │   ← the whole Mac
 //   │ total 14.2 W ▃▃▄▄▃▃▄▅▆▅▄▄▃▃▃▄▄▅▅▄  │
 //   │ …                                  │
@@ -40,7 +41,8 @@ export default function PowerColumn({
   // The age shows only when the snapshot is stale: a seconds counter would
   // change on every render and make Ink rewrite the row for nothing.
   const age = wd && Number.isFinite(wd.takenAtMs) ? snapAge(now - wd.takenAtMs) : '';
-  const source = wdState === 'gone' ? 'no Wattchdog' : wdState === 'stale' ? `Wattchdog ${age} old` : 'Wattchdog';
+  // 0508: 'mc' when the numbers are mc's own reading (server/macPower.mjs).
+  const source = !wd || wdState === 'gone' ? '' : wd.source === 'mc' ? 'mc' : wdState === 'stale' ? `Wattchdog ${age} old` : 'Wattchdog';
   return (
     <Box flexDirection="column" width={width} height={height} flexShrink={0}
       borderStyle="round" borderColor={theme.faint} overflow="hidden">

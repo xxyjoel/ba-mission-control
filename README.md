@@ -645,21 +645,27 @@ The column has two sections: **SYSTEM**, the whole Mac, on top, and
 ╰────────────────────────────────────────────╯
 ```
 
-- **SYSTEM: the Mac's watts, battery and top apps** come from
-  Wattchdog, a separate macOS menu bar app, when it runs. `chip` is the
-  processor chip's share of the total.
-  mc reads Wattchdog's snapshot file
-  (`~/Library/Application Support/Wattchdog/snapshot.json`) every 5 s, and
-  parses it only when it changed. mc does not read Wattchdog's accessory
-  list. Without Wattchdog, the column says so and still shows CPU and memory.
+- **SYSTEM: mc reads the Mac's watts and battery itself.** Every 10 s,
+  while the column shows, it runs `ioreg -r -c AppleSmartBattery`. That
+  takes no root and about 10 ms. The total is the battery gauge's
+  whole-system draw, which refreshes every few seconds to a minute. A Mac
+  with no battery shows `total —`. The title row says `mc`.
+- **Wattchdog adds more while it runs.** Wattchdog is a separate macOS menu
+  bar app. While its snapshot file
+  (`~/Library/Application Support/Wattchdog/snapshot.json`) is under 30 s
+  old, mc uses it instead. It adds `chip` (the processor chip's share of
+  the total) and the top apps, and the title row says `Wattchdog`. mc does
+  not read Wattchdog's accessory list.
 - **SESSION IMPACT: the first row is your sessions' share of the Mac.** It
   shows their watts, the Mac's total, a bar and the percent. When mc cannot
   estimate the sessions' watts, the row shows `≈ — W` and no share.
 - **CPU and memory per session** come from mc's own process scan (claude plus
   everything under it), the same 10 s scan as the details tab.
-- **Watts per session are an estimate**, marked `≈`. macOS counts power per
-  app, and every session runs inside your terminal app. mc shares the
-  terminal app's watts out by CPU. It finds your terminal app from
+- **Watts per session are an estimate**, marked `≈`. On mc's own reading,
+  a session's watts are its share of the whole Mac's CPU, applied to the
+  Mac's watts. That share includes the screen and the rest of the Mac's
+  baseline, so it reads high. With Wattchdog, mc shares out the terminal
+  app's watts by CPU instead. It finds your terminal app from
   `TERM_PROGRAM`. When that app is not in Wattchdog's top 10, or mc cannot
   tell which app it is, the watts show `—`.
 - On a short terminal, rows go in this order: the top apps, the selected
@@ -963,7 +969,8 @@ server/
   gitChanges.mjs      The changes tab's git row: uncommitted files and lines (async, time-limited)
   transcriptFacts.mjs Facts read from claude's transcript: worked time, MCP, skills, code edits
   procTree.mjs        Processes and listening ports under each claude (ps + lsof, side layout only)
-  wattchdog.mjs       Reads Wattchdog's snapshot for the power column
+  macPower.mjs        mc's own power reading for the power column (ioreg battery gauge, CPU)
+  wattchdog.mjs       Reads Wattchdog's snapshot for the power column (used while fresh)
   repos.mjs           Recursive repo scanner for the New Session picker
 ```
 

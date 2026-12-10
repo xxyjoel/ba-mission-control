@@ -66,7 +66,10 @@ for (const [cols, rows] of [[130, 40], [179, 40], [180, 24], [200, 24], [180, 40
       const shown = /POWER/.test(frame);
       assert.equal(shown, power === 'on' && cols >= 180, `power column shown=${shown}`);
       if (shown) {
-        assert.match(frame, /Wattchdog isn't running/, 'no snapshot under the test HOME');
+        // 0508: no Wattchdog snapshot under the test HOME; mc reads the Mac
+        // itself (first frame: reading, or the gauge's total on a laptop).
+        assert.match(frame, /reading the Mac's power…|total /);
+        assert.doesNotMatch(frame, /Wattchdog isn't running|no Wattchdog/);
         // Both sections show, the Mac on top, the sessions below it.
         const iSys = lines.findIndex(l => /│ SYSTEM ─/.test(l));
         const iImp = lines.findIndex(l => /│ SESSION IMPACT ─/.test(l));
