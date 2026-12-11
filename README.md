@@ -239,7 +239,7 @@ count is zero, and none is drawn when claude's session list could not be read �
 an absent mark never claims there is only one conversation.
 
 The triage row answers the scan-10-cards question "is this ready for me":
-- `new reply · read it →` (green): claude finished a turn you have not opened
+- `new reply · read it →` (light orange): claude finished a turn you have not opened
   yet. Opening the slot in zoom marks it read. It comes before `check back`, so
   a reply that may ask you something is never hidden behind background work;
   the `↳` row still lists that work.

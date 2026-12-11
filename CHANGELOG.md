@@ -31,6 +31,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 - The header is one row in the grid and side layouts. The rest moved to the
   dashboard.
+- `new reply · read it →` is light orange, set apart from the green
+  `your turn →`.
 
 ### Fixed
 - A slot whose transcript, hook status or sub-agent file cannot be opened,

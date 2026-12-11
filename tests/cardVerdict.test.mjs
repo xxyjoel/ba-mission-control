@@ -78,8 +78,8 @@ test('the ↳ row: counts first, then the oldest age, then names', () => {
 const M = 60_000;
 
 test('0492: an unread reply wins over background work; the ↳ row still lists it', () => {
-  assert.deepEqual(V({ status: 'idle', unread: true, bgLive: true, jobCount: 1 }), { action: 'new reply · read it →', tone: 'green' });
-  assert.deepEqual(V({ status: 'idle', unread: true }), { action: 'new reply · read it →', tone: 'green' });
+  assert.deepEqual(V({ status: 'idle', unread: true, bgLive: true, jobCount: 1 }), { action: 'new reply · read it →', tone: 'orange' });
+  assert.deepEqual(V({ status: 'idle', unread: true }), { action: 'new reply · read it →', tone: 'orange' });
   // Read: background work again says check back.
   assert.deepEqual(V({ status: 'idle', unread: false, bgLive: true }), { action: 'check back', tone: 'dim' });
   // A question or approval still outranks an unread reply.

@@ -12,7 +12,7 @@ import { SIDE_LIST_W, SIDE_CARD_H, sideListWindow } from '../lib/sideLayout.js';
 
 function toneColor(tone, theme) {
   return {
-    red: theme.red, yellow: theme.yellow, green: theme.green, accent: theme.accent,
+    red: theme.red, yellow: theme.yellow, green: theme.green, orange: theme.orange, accent: theme.accent,
     blue: theme.blue, dim: theme.dim, faint: theme.faint, fg: theme.fg, white: theme.white,
   }[tone] || theme.fg;
 }

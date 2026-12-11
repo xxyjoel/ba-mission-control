@@ -337,7 +337,7 @@ export default function Card({ agent, focused, threshold, warnPct, borderStyle, 
     unread: !!agent.unread, runningTool: agent.runningTool || null,
   });
   const action = verdict.action;
-  const actionColor = { red: theme.red, yellow: theme.yellow, green: theme.green }[verdict.tone] || theme.dim;
+  const actionColor = { red: theme.red, yellow: theme.yellow, green: theme.green, orange: theme.orange }[verdict.tone] || theme.dim;
 
   // Pre-truncate the two variable-length labels (name, branch) to the actual
   // card width so each renders on ONE line WITHOUT Ink flex-truncation — which
