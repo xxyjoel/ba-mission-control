@@ -41,7 +41,7 @@ export const SETTINGS_DEFAULTS = {
   // (cards in a column on the left, the selected session live on the right).
   // Under 115 columns or 24 rows the side layout falls back to the grid.
   layout: 'grid',
-  // 0503: the side layout's power column (Wattchdog's Mac power and battery,
+  // 0503/0508: the side layout's power column (the Mac's power and battery,
   // each session's CPU, memory and estimated watts). 'on' draws it when the
   // terminal is at least 180 columns wide; 'off' never does.
   powerColumn: 'on',
@@ -206,7 +206,7 @@ export const SETTINGS_SCHEMA = [
     { key: 'fleetLogMode',  label: 'Fleet log content', kind: 'cycle',  options: ['all', 'narrative'], desc: 'narrative: only assistant text + errors (skip bash/tools/sys). Shift+L cycles live.' },
     { key: 'cardShowTools', label: 'Card tail: show tool events',  kind: 'toggle', desc: 'Off (default): cards show user/asst/note only. Tools still visible in zoom.' },
     { key: 'hideClaudeUpdateBanner', label: 'Hide claude update banner in zoom', kind: 'toggle', desc: 'On (default): lift claude\'s own "update available" banner out of the zoom body and show it as a discrete chip on the right of the header.' },
-    { key: 'powerColumn',   label: 'Side layout: power column', kind: 'cycle', options: ['on', 'off'], desc: 'on: a third column with the Mac\'s power and battery (from Wattchdog, when it runs) and each session\'s CPU, memory and estimated watts. Needs 180 columns or more. Changing it resizes every session once.' },
+    { key: 'powerColumn',   label: 'Side layout: power column', kind: 'cycle', options: ['on', 'off'], desc: 'on: a third column with the Mac\'s power and battery (mc reads it from the battery gauge; Wattchdog adds chip and per-app watts while it runs) and each session\'s CPU, memory and estimated watts. Needs 180 columns or more. Changing it resizes every session once.' },
   ]},
   { id: 'colors', title: 'COLORS', items: [
     { key: 'theme', label: 'Color theme', kind: 'cycle',

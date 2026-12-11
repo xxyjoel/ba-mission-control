@@ -19,6 +19,10 @@ const { default: NewSession } = await import('../tui/modals/NewSession.jsx');
 const { THEMES } = await import('../tui/lib/themes.js');
 const { getProvider } = await import('../server/providers/index.mjs');
 const BASE = await import('./fixtures/ui-baseline-0420.mjs');
+// 0511: New Session became a pop-up, and its box has a background fill to
+// cover the main view behind it. The baseline predates the fill: drop the
+// background codes from the frame, and every other byte must still match.
+const noFill = (f) => String(f || '').replace(/\x1b\[48;[0-9;]*m|\x1b\[49m/g, '');
 
 const theme = THEMES['BlueArch'];
 const noop = () => {};
@@ -49,11 +53,11 @@ for (const [name, extra] of [
   test(`seamless, ${name}: initial / list-focus / model-cycle frames match pre-0420`, async () => {
     const inst = mount(extra);
     await tick();
-    assert.equal(inst.lastFrame(), BASE.newSession_initial);
+    assert.equal(noFill(inst.lastFrame()), BASE.newSession_initial);
     await keys(inst, ['\t']);
-    assert.equal(inst.lastFrame(), BASE.newSession_list);
+    assert.equal(noFill(inst.lastFrame()), BASE.newSession_list);
     await keys(inst, ['\x1b[C']);
-    assert.equal(inst.lastFrame(), BASE.newSession_listRight);
+    assert.equal(noFill(inst.lastFrame()), BASE.newSession_listRight);
     // Tab still toggles straight back to path — no third stop with one provider.
     await keys(inst, ['\t']);
     assert.match(strip(inst.lastFrame()), /focus \[path\]/);
@@ -64,7 +68,7 @@ for (const [name, extra] of [
 test('seamless: a tall height budget leaves the one-provider frame untouched', async () => {
   const inst = mount({ height: 40 });
   await tick();
-  assert.equal(inst.lastFrame(), BASE.newSession_initial);
+  assert.equal(noFill(inst.lastFrame()), BASE.newSession_initial);
   inst.unmount();
 });
 
@@ -162,7 +166,7 @@ test('initialProvider preselects the subscription and its default model', async 
 test('an initialProvider that is not available falls back to the first provider', async () => {
   const inst = mount({ providers: [CLAUDE], initialProvider: 'cursor' });
   await tick();
-  assert.equal(inst.lastFrame(), BASE.newSession_initial);
+  assert.equal(noFill(inst.lastFrame()), BASE.newSession_initial);
   inst.unmount();
 });
 

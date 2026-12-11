@@ -71,7 +71,8 @@ export function triageVerdict({
   // 0492: a finished turn the user has not opened. It may hold a question;
   // only the user reading it can tell. Ahead of background work, which the
   // ↳ row still lists.
-  if (unread) return { action: 'new reply · read it →', tone: 'green' };
+  // 0510: light orange, set apart from the green "your turn" verdicts.
+  if (unread) return { action: 'new reply · read it →', tone: 'orange' };
   // Idle: claude's own turn is over. Background work means "not yet" — the
   // same verb as working, and the ↳ row says what is still running.
   if (bgLive || jobCount > 0) return { action: 'check back', tone: 'dim' };

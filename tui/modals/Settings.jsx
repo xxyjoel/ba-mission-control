@@ -18,6 +18,20 @@ import { listProviders } from '../../server/providers/index.mjs';
 
 const LOGOUT_TIMEOUT_MS = 15000;
 
+// 0509: Settings is a pop-up in front of the main view, centered on the
+// terminal (App.jsx, tui/lib/Popup.jsx). Its body is one height for every
+// tab, so the box does not jump when the tab changes: the longest item tab's
+// rows plus the description row under the selection. The NOTES tab scrolls
+// inside the same height.
+// Chrome inside the box: border (2) + padding (2) + title (1) + tabs row with
+// margin (2) + body margin (1) + footer with margin (2) = 10. One row stays
+// clear above and below the box, so the pop-up never fills the screen.
+export const SETTINGS_CHROME = 10;
+export const SETTINGS_BODY_MAX = Math.max(...SETTINGS_SCHEMA.map(t => (t.items?.length || 0) + 1));
+export function settingsBodyRows(termRows) {
+  return Math.max(3, Math.min(SETTINGS_BODY_MAX, termRows - SETTINGS_CHROME - 2));
+}
+
 // argv form only: bin() is user-controlled (CURSOR_AGENT_BIN / CLAUDE_BIN).
 function defaultLogout(provider) {
   return new Promise((resolve, reject) => {
@@ -141,10 +155,9 @@ export default function Settings({
   // selection. `rows` is a render seam for fixed-size tests; live renders
   // read the real terminal height.
   const termRows = rows ?? (stdout?.rows || 24);
-  // Chrome outside the body: App wrapper padding (2) + FeedbackStrip (2) +
-  // StatusBar (1) + this modal's border (2) + padding (2) + title (1) +
-  // tabs row with margin (2) + body margin (1) + footer with margin (2) = 15.
-  const capacity = Math.max(3, termRows - 15);
+  // 0509: the pop-up's body height (settingsBodyRows above). It used to be
+  // termRows - 15, which filled the screen below App's chrome.
+  const capacity = settingsBodyRows(termRows);
   const tab = SETTINGS_SCHEMA[tabIdx];
   const isNotes = tab.id === 'notes';
   const [scrollTop, setScrollTop] = useState(0);
@@ -292,9 +305,13 @@ export default function Settings({
       flexDirection="column"
       borderStyle="bold"
       borderColor={theme.accent}
+      // 0509: the fill covers the main view behind the pop-up. Without it,
+      // the text behind shows through every blank cell.
+      backgroundColor={theme.bg}
       paddingX={2}
       paddingY={1}
       width={width}
+      flexShrink={0}
     >
       <Text color={theme.accent}>⚙ SETTINGS</Text>
       {/* Tabs — one row, never wrapped. Slide a window so the active tab's

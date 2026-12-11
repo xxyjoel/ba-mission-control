@@ -91,8 +91,32 @@ function bodyAfterTabs(frame) {
   const lines = String(frame || '').split('\n');
   // Row with `[1] GENERAL` (or a scrolled window starting later) is the strip.
   const i = lines.findIndex((l) => /\[\d+\]\s+[A-Z]/.test(strip(l)));
-  if (i < 0) return frame;
-  return lines.slice(i + 1).join('\n');
+  if (i < 0) return popupNorm(frame);
+  return popupNorm(lines.slice(i + 1).join('\n'));
+}
+
+// 0509: Settings became a pop-up. Its box now has a background fill (to cover
+// the main view behind it) and one fixed body height for every tab, so the
+// baseline's trailing blank body rows are gone. Drop the background codes and
+// the blank rows from both sides; every row with text must still match.
+// The pop-up's body height differs from the baseline's (more rows on a short
+// terminal, fewer on a tall one), so the two show different numbers of rows
+// from the same list. Rows both show must match, and so must the footer and
+// the bottom border.
+function assertSameRows(got, want) {
+  const a = got.split('\n'), b = want.split('\n');
+  assert.deepEqual(a.slice(-2), b.slice(-2), 'footer and bottom border');
+  const n = Math.min(a.length, b.length) - 2;
+  assert.ok(n > 0, 'some body rows to compare');
+  assert.deepEqual(a.slice(0, n), b.slice(0, n), 'the body rows both show');
+}
+
+function popupNorm(s) {
+  return String(s || '')
+    .replace(/\x1b\[48;[0-9;]*m|\x1b\[49m/g, '')
+    .split('\n')
+    .filter((l) => !/^┃\s*┃$/.test(strip(l)))
+    .join('\n');
 }
 
 for (const rows of [40, 24]) {
@@ -102,7 +126,7 @@ for (const rows of [40, 24]) {
       const { lastFrame, unmount } = await open({ providers, rows }, [String(t)]);
       const got = bodyAfterTabs(lastFrame());
       const want = bodyAfterTabs(withNineTabs(BASE[`settings_r${rows}_tab${t}`]));
-      assert.equal(got, want);
+      assertSameRows(got, want);
       assert.equal(providers[0].calls.auth + providers[1].calls.auth, 0, 'no auth probe outside SUBSCRIPTIONS');
       unmount();
     });
@@ -115,7 +139,7 @@ for (const rows of [40, 24]) {
     // one line so the rest of the NOTES body still gates against the baseline.
     // On short terminals the quit row may be scrolled out of the viewport.
     const scrub = (s) => String(s || '').replace(/q  then  [^\n]+/g, 'q  then  <quit>');
-    assert.equal(scrub(got), scrub(want));
+    assertSameRows(scrub(got), scrub(want));
     assert.match(strip(lastFrame()), /\[9\] NOTES/, 'active NOTES label is fully visible');
     unmount();
   });
@@ -315,13 +339,15 @@ test('default subscription shows the provider label and cycles ids', async () =>
 });
 
 test('80×24: SUBSCRIPTIONS fits the modal budget and the last row is reachable', async () => {
-  // App chrome around the modal is 5 rows (0408/I6 math), so the modal gets 19.
+  // 0509: Settings is a pop-up over the whole screen now, with one row kept
+  // clear above and below it, so it gets 22 of 24 rows (it was 19, below
+  // App's chrome, when it replaced the main view).
   const r = await open({ providers: fakes(), rows: 24 }, ['8']);
   await waitProbesSettled(r.lastFrame);
-  assert.ok(strip(r.lastFrame()).split('\n').length <= 19, strip(r.lastFrame()));
+  assert.ok(strip(r.lastFrame()).split('\n').length <= 22, strip(r.lastFrame()));
   for (let i = 0; i < 8; i++) { r.stdin.write('j'); await tick(); }
   const f = strip(r.lastFrame());
-  assert.ok(f.split('\n').length <= 19, f);
+  assert.ok(f.split('\n').length <= 22, f);
   assert.match(f, /▶ Default subscription/);
   r.unmount();
 });

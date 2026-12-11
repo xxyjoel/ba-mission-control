@@ -246,14 +246,45 @@ test('short: what goes first, in order; the two sections and the selected sessio
   assert.match(r(8), /^SYSTEM ─+\ntotal 14\.2 W[^\n]*\nSESSION IMPACT ─+\n≈ 0\.94 W of 14\.2 W/);
 });
 
-test('no Wattchdog: says so, still shows CPU; watts and the share are "—"', () => {
+test('no power reading yet: never blames Wattchdog, still shows CPU; watts and the share are "—"', () => {
   const { lines: ls, footer } = lines({ wd: null, wdState: 'gone' });
   const all = ls.map(text).join('\n');
-  assert.match(all, /^SYSTEM ─+\nWattchdog isn't running/);
+  assert.match(all, /^SYSTEM ─+\nreading the Mac's power…/);
+  assert.doesNotMatch(all + footer, /Wattchdog/);
   assert.match(all, /SESSION IMPACT ─+\n≈ — W {2}share of the Mac unknown\n3 sessions · cpu 26% · mem 840 MB/);
   assert.match(all, /\[2\] api-server .*14% +—/);
   assert.doesNotMatch(all, /top apps|mc sessions/);
-  assert.match(footer, /need Wattchdog/);
+  assert.match(footer, /no power reading yet/);
+});
+
+// 0508: mc's own reading (server/macPower.mjs): the Mac's watts and battery,
+// no chip or per-app watts; each session's ≈ W is its share of the Mac's CPU.
+const ownReading = (over = {}) => ({
+  source: 'mc', takenAtMs: NOW, systemWatts: 20, socWatts: null, systemHistory: [18, 19, 20],
+  onBattery: true, batteryPercent: 37,
+  battery: { percent: 37, isCharging: false, externalConnected: false, minutesLeft: 32, watts: -20, temperatureC: 34, cycleCount: 227, healthPercent: 82, sessionWattHours: -0.5 },
+  topApps: [], cpuPercent: 200, ...over,
+});
+
+test("mc's own reading: the Mac's watts and battery, ≈ W by CPU share, no Wattchdog text", () => {
+  const { lines: ls, footer } = lines({ wd: ownReading(), wdState: 'fresh' });
+  const all = ls.map(text).join('\n');
+  assert.match(all, /^SYSTEM ─+\ntotal 20\.0 W/);
+  assert.match(all, /battery 37% {2}32m left {2}34°C {2}−20\.00 W/);
+  assert.doesNotMatch(all, /chip|top apps|mc sessions/);
+  // api-server: 14% of the Mac's 200% ≈ 0.071 × 20 W = 1.42 W.
+  assert.match(all, /\[2\] api-server .*14% +1\.42/);
+  assert.match(footer, /^≈ W: CPU share of the Mac's watts$/);
+  assert.doesNotMatch(all + footer, /Wattchdog/);
+});
+
+test("mc's own reading: no CPU baseline yet, or no battery gauge, says so", () => {
+  const first = lines({ wd: ownReading({ cpuPercent: null }), wdState: 'fresh' });
+  assert.match(first.lines.map(text).join('\n'), /\[2\] api-server .*14% +—/);
+  assert.match(first.footer, /after the second reading/);
+  const desktop = lines({ wd: ownReading({ systemWatts: null, battery: null, onBattery: false }), wdState: 'fresh' });
+  assert.match(desktop.lines.map(text).join('\n'), /^SYSTEM ─+\ntotal —/);
+  assert.match(desktop.footer, /no battery gauge/);
 });
 
 test('terminal app not in the top 10, or unknown: watts and the share are "—", the footer says why', () => {

@@ -21,18 +21,35 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     uncommitted in its folder. `↑` `↓` still move between cards. `↵` steps
     in to read: `↑` `↓` / `PgUp` `PgDn` scroll, `←` `→` change file, `Esc`
     steps back.
-- A power column from 180 columns: the Mac's power from Wattchdog on top,
-  the sessions' share of it below.
+- A power column from 180 columns: the Mac's power on top, the sessions'
+  share of it below. mc reads the Mac's watts and battery itself from the
+  battery gauge. Wattchdog, when it runs, adds the chip's watts and the top
+  apps.
 - The card timer shows the time claude worked. Clocks show local time.
 - Plan usage numbers say when they are old.
 
 ### Changed
 - The header is one row in the grid and side layouts. The rest moved to the
   dashboard.
+- `new reply · read it →` is light orange, set apart from the green
+  `your turn →`.
+- Settings (`Esc` or `,`), New Session (`n`, with its `Ctrl+B` folder
+  browser), `:repos` and the shell (`!`) open as pop-ups, centered on the
+  window, in front of the cards. Settings keeps one height for every tab.
+  The shell takes about 80% of the window each way.
 
 ### Fixed
+- The plan's 7d (and 5h) percentage no longer drops back to an old value.
+  Every claude writes its last known numbers to abtop's file with the current
+  time, so an idle claude wrote yesterday's 80% over today's 94%. mc keeps the
+  highest reading for each window until it resets.
 - A slot whose transcript, hook status or sub-agent file cannot be opened,
   or whose restart fails to spawn, no longer exits mc.
+- A slot whose conversation claude holds in a background session no longer
+  restarts into claude's refusal and errors. mc opens that session in the
+  slot with `claude attach`. claude 2.1.341 changed the refusal's wording to
+  "That session is running in the background (<id>)", and mc now recognizes
+  it.
 
 ## [1.2.9] — 2026-11-28
 

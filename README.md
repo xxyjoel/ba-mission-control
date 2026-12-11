@@ -239,7 +239,7 @@ count is zero, and none is drawn when claude's session list could not be read �
 an absent mark never claims there is only one conversation.
 
 The triage row answers the scan-10-cards question "is this ready for me":
-- `new reply · read it →` (green): claude finished a turn you have not opened
+- `new reply · read it →` (light orange): claude finished a turn you have not opened
   yet. Opening the slot in zoom marks it read. It comes before `check back`, so
   a reply that may ask you something is never hidden behind background work;
   the `↳` row still lists that work.
@@ -502,16 +502,16 @@ no automatic stage-bound summary today.
 | `↵` | Zoom focused session — or open New Session if nothing is live |
 | `1`–`9`, `0` | Jump to slot 1–10 (slots 11+ via arrow nav or `:goto <slot>`) |
 | `[` / `]` | Switch to the previous / next **pane** — only when the grid pages (see LAYOUT → *Max windows per pane*) |
-| `Esc` | Open settings menu (or close current overlay) |
+| `Esc` | Open the settings menu, a pop-up centered on the window in front of the cards (or close the current overlay) |
 | `,` | Settings menu |
 | `B` | Broadcast modal — types the message into each targeted session **and submits it** (no manual Enter per session) |
 | `D` | Fleet dashboard — sortable one-row-per-slot table for at-scale triage |
-| `n` / `Ctrl+N` | New session — appended below the last active card (fills a killed-slot hole only when there's no room to append) |
+| `n` / `Ctrl+N` | New session, a pop-up centered on the window (`Ctrl+B` inside it browses folders) — appended below the last active card (fills a killed-slot hole only when there's no room to append) |
 | `P` / `R` | Pause (SIGSTOP) / Resume (SIGCONT) |
 | `K` | Kill — **uppercase only** (lowercase `k` stays vim-up and never kills); armed by first press (3s window); confirms on second `K`. `:kill <slot>` follows the same arm/confirm flow; `:kill! <slot>` bypasses. |
 | `A` | Approve — send a generic "continue" message to the focused session. Only accepted while the session is **waiting** for input (a warn toast explains otherwise) |
 | `Shift+Tab` | Cycle focused session's permission mode: `plan → auto → acceptEdits` |
-| `!` | Open shell overlay — a persistent `$SHELL` pane for `aws sso login`, `git`, `kubectl`, etc. |
+| `!` | Open shell overlay — a persistent `$SHELL` pane for `aws sso login`, `git`, `kubectl`, etc. A pop-up about 80% of the window, centered, with the cards around it. `Ctrl+Q` closes it. |
 | `?` | Help |
 | `/` | Filter — type a substring (matches name/branch/model/status); non-matches dim. Press `/` again to clear. |
 | `:` | Command bar (see below) |
@@ -645,21 +645,27 @@ The column has two sections: **SYSTEM**, the whole Mac, on top, and
 ╰────────────────────────────────────────────╯
 ```
 
-- **SYSTEM: the Mac's watts, battery and top apps** come from
-  Wattchdog, a separate macOS menu bar app, when it runs. `chip` is the
-  processor chip's share of the total.
-  mc reads Wattchdog's snapshot file
-  (`~/Library/Application Support/Wattchdog/snapshot.json`) every 5 s, and
-  parses it only when it changed. mc does not read Wattchdog's accessory
-  list. Without Wattchdog, the column says so and still shows CPU and memory.
+- **SYSTEM: mc reads the Mac's watts and battery itself.** Every 10 s,
+  while the column shows, it runs `ioreg -r -c AppleSmartBattery`. That
+  takes no root and about 10 ms. The total is the battery gauge's
+  whole-system draw, which refreshes every few seconds to a minute. A Mac
+  with no battery shows `total —`. The title row says `mc`.
+- **Wattchdog adds more while it runs.** Wattchdog is a separate macOS menu
+  bar app. While its snapshot file
+  (`~/Library/Application Support/Wattchdog/snapshot.json`) is under 30 s
+  old, mc uses it instead. It adds `chip` (the processor chip's share of
+  the total) and the top apps, and the title row says `Wattchdog`. mc does
+  not read Wattchdog's accessory list.
 - **SESSION IMPACT: the first row is your sessions' share of the Mac.** It
   shows their watts, the Mac's total, a bar and the percent. When mc cannot
   estimate the sessions' watts, the row shows `≈ — W` and no share.
 - **CPU and memory per session** come from mc's own process scan (claude plus
   everything under it), the same 10 s scan as the details tab.
-- **Watts per session are an estimate**, marked `≈`. macOS counts power per
-  app, and every session runs inside your terminal app. mc shares the
-  terminal app's watts out by CPU. It finds your terminal app from
+- **Watts per session are an estimate**, marked `≈`. On mc's own reading,
+  a session's watts are its share of the whole Mac's CPU, applied to the
+  Mac's watts. That share includes the screen and the rest of the Mac's
+  baseline, so it reads high. With Wattchdog, mc shares out the terminal
+  app's watts by CPU instead. It finds your terminal app from
   `TERM_PROGRAM`. When that app is not in Wattchdog's top 10, or mc cannot
   tell which app it is, the watts show `—`.
 - On a short terminal, rows go in this order: the top apps, the selected
@@ -758,7 +764,7 @@ The overlay chrome matches the Zoom modal: `shell · <$SHELL> · <cwd>` in the h
 | `:resume <slot ...>` | Rehydrate saved session(s) from disk via `claude --resume` (bare `:resume` with an empty focused slot restores that slot) |
 | `:sessions` | Show saved sessions (toast) |
 | `:forget <slot>` | Drop the saved session for a slot |
-| `:repos` | Open the folder picker to choose where repos are scanned. The chosen folder **replaces** the built-in defaults. `:repos clear` resets to defaults. |
+| `:repos` | Open the folder picker, a pop-up centered on the window, to choose where repos are scanned. The chosen folder **replaces** the built-in defaults. `:repos clear` resets to defaults. |
 | `:update` | Report **claude version drift**: the on-disk `claude --version` vs the version each live session actually launched on (running processes keep their old binary until restarted). Drifted slots get a fleet-log line; converge by quit+relaunch. |
 | `:whoami` (or `:auth`) | Re-probe `claude auth status` and surface email + subscription |
 | `:usage` | Re-read plan-side rate-limit telemetry (`5h` and `7d` quota %) |
@@ -889,6 +895,15 @@ does not write that file itself: the separate [abtop](https://github.com/graykod
 tool's status-line script does, from the data claude passes its status line.
 Without abtop wired into your status line, the header shows no plan numbers.
 
+Every claude on the machine runs that script and writes its **last known**
+numbers, stamped with the current time. A claude that has been idle since
+yesterday writes yesterday's lower percentage. Within one window (the same
+reset time) the used percentage only goes up, so mc keeps the highest
+reading for each window and ignores lower ones. It saves that reading in
+`~/.config/claude-mc/usage-held.json`, so a restart keeps it too. After the
+window resets, mc starts over. If your plan's quota grows mid-week, mc shows
+the higher old percentage until the reset.
+
 ```
 plan  5h 1% ↻4h 50m  ·  7d 29% ↻2d 19h
 ```
@@ -963,7 +978,8 @@ server/
   gitChanges.mjs      The changes tab's git row: uncommitted files and lines (async, time-limited)
   transcriptFacts.mjs Facts read from claude's transcript: worked time, MCP, skills, code edits
   procTree.mjs        Processes and listening ports under each claude (ps + lsof, side layout only)
-  wattchdog.mjs       Reads Wattchdog's snapshot for the power column
+  macPower.mjs        mc's own power reading for the power column (ioreg battery gauge, CPU)
+  wattchdog.mjs       Reads Wattchdog's snapshot for the power column (used while fresh)
   repos.mjs           Recursive repo scanner for the New Session picker
 ```
 

@@ -300,9 +300,12 @@ export default function NewSession({
       flexDirection="column"
       borderStyle="bold"
       borderColor={theme.accent}
+      // 0511: a pop-up (App.jsx). The fill covers the main view behind it.
+      backgroundColor={theme.bg}
       paddingX={2}
       paddingY={1}
       width={width}
+      flexShrink={0}
     >
       <Box>
         <Text color={theme.accent}>━━ NEW SESSION </Text>

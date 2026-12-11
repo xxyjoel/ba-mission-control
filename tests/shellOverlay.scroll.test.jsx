@@ -49,8 +49,15 @@ const plain = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
 // correct. 40-47 and 100-107 are background colours; 49 is the background
 // reset and must not match.
 const CURSOR_BG_RE = /\x1b\[(?:4[0-7]|10[0-7]|48;[25];[0-9;]+)m/;
+// 0512: the overlay is a pop-up now, and its box is filled with THEME.bg on
+// every row. Drop that one background code first, or every row matches.
+// force-color.js pins truecolor, so the fill always arrives in this form.
+const FILL_BG = (() => {
+  const n = parseInt(THEME.bg.slice(1), 16);
+  return `\x1b[48;2;${(n >> 16) & 255};${(n >> 8) & 255};${n & 255}m`;
+})();
 const cursorRow = (frame) => {
-  const row = frame.split('\n').find((l) => CURSOR_BG_RE.test(l));
+  const row = frame.split('\n').find((l) => CURSOR_BG_RE.test(l.split(FILL_BG).join('')));
   return row === undefined ? undefined : plain(row);
 };
 

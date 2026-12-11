@@ -47,7 +47,9 @@ import SideList from './side/SideList.jsx';
 import SidePane from './side/SidePane.jsx';
 import { ProcWatch, SCAN_EVERY_MS } from '../server/procTree.mjs';
 import { readWattchdog, wattchdogState, terminalAppName, WATTCHDOG_READ_EVERY_MS } from '../server/wattchdog.mjs';
+import { MacPower, MAC_POWER_READ_EVERY_MS } from '../server/macPower.mjs';
 import PowerColumn from './side/PowerColumn.jsx';
+import Popup from './lib/Popup.jsx';
 import { pushPowerSample } from './side/powerModel.js';
 import { orphanConfirmParts } from './side/detailsLines.js';
 import { normalizeTypedText } from './lib/typedText.js';
@@ -59,7 +61,7 @@ import { versionLine, VERSION } from './lib/version.js';
 import { removeSession } from '../server/claudeSessions.mjs';
 import { probeClaudeVersion } from './lib/claudeVersion.js';
 import { watchInstall } from './lib/installWatch.js';
-import { readUsage, fmtReset } from './lib/usage.js';
+import { readUsage, fmtReset, mergeUsage, loadHeldUsage, saveHeldUsage } from './lib/usage.js';
 import { dlog } from './lib/debugLog.js';
 import { postSlack } from './lib/slack.js';
 import { listRecentRepos } from '../server/repos.mjs';
@@ -282,7 +284,9 @@ export default function App({
   const [settings, setSettingsState] = useState(loadSettings);
   const [theme, setTheme] = useState(() => THEMES[settings.theme] || THEMES[DEFAULT_THEME]);
   const [auth, setAuth] = useState(initialAuth || null);
-  const [usage, setUsage] = useState(() => readUsage());
+  // 0513: never readUsage() alone — mergeUsage keeps the highest reading per
+  // plan window, so an idle claude's stale write cannot pull the % down.
+  const [usage, setUsage] = useState(() => mergeUsage(loadHeldUsage(), readUsage()));
 
   const [focusedSlot, setFocusedSlot] = useState(1);
   const [modal, setModal] = useState(null);  // null | 'help' | 'bcast' | 'new' | 'settings' | 'zoom' | 'shell' | 'login'
@@ -306,6 +310,9 @@ export default function App({
   // 0503: the power column — Wattchdog's last snapshot ({data, mtimeMs}) and
   // each session's CPU / memory history from the process scans.
   const [wattchdog, setWattchdog] = useState(null);
+  // 0508: mc's own reading of the Mac's power (MacPower.sample() data).
+  const [macPower, setMacPower] = useState(null);
+  const macPowerRef = useRef(null);
   const [powerHist, setPowerHist] = useState(() => new Map());
   const termAppRef = useRef(terminalAppName());
   const [helpView, setHelpView] = useState('main'); // which section Help should highlight
@@ -887,13 +894,14 @@ export default function App({
   useEffect(() => {
     const t = setInterval(() => {
       const u = readUsage();
-      // Identity-compare on the file's own timestamp: readUsage() allocates a
-      // fresh object every call, so an unconditional setUsage forces a full
-      // (discarded) Ink frame every 8s even when the numbers didn't move.
-      if (u) setUsage(prev => (prev && prev.updatedAt === u.updatedAt) ? prev : u);
+      // 0513: mergeUsage returns `prev` itself when nothing changed (and for
+      // a stale lower write), so a quiet poll does not force an Ink frame.
+      setUsage(prev => mergeUsage(prev, u));
     }, 8000);
     return () => clearInterval(t);
   }, []);
+  // 0513: keep the held reading across restarts of mc.
+  useEffect(() => { saveHeldUsage(usage); }, [usage]);
 
   // ── Claude CLI upgrade → re-probe aliases ───────────────
   // Upgrades do not restart mc. Boot already runs autoProbeOnVersionChange;
@@ -1053,6 +1061,27 @@ export default function App({
     };
     read();
     const t = setInterval(read, WATTCHDOG_READ_EVERY_MS);
+    return () => { stopped = true; clearInterval(t); };
+  }, [powerDrawn]);
+
+  // 0508: mc's own power reading (one `ioreg` every MAC_POWER_READ_EVERY_MS),
+  // only while the power column is drawn. The sampler keeps its history and
+  // CPU baseline across hide/show.
+  useEffect(() => {
+    if (!powerDrawn) return undefined;
+    if (!macPowerRef.current) macPowerRef.current = new MacPower();
+    let stopped = false;
+    let inflight = false;
+    const read = () => {
+      if (inflight) return;
+      inflight = true;
+      macPowerRef.current.sample()
+        .then((r) => { if (!stopped) setMacPower(r); })
+        .catch(() => {})
+        .finally(() => { inflight = false; });
+    };
+    read();
+    const t = setInterval(read, MAC_POWER_READ_EVERY_MS);
     return () => { stopped = true; clearInterval(t); };
   }, [powerDrawn]);
 
@@ -1966,7 +1995,7 @@ export default function App({
         return null;
       }
       case 'usage': {
-        const u = readUsage();
+        const u = mergeUsage(usage, readUsage());
         setUsage(u);
         if (!u) {
           pushToast(`no usage data — ~/.claude/abtop-rate-limits.json is missing (the abtop status-line script writes it)`, 'warn');
@@ -2739,10 +2768,11 @@ export default function App({
   const usable = Math.max(20, termCols - 4);
   const modalWidth = (min, max) => Math.min(max, Math.max(min, usable));
 
-  // Ink doesn't reliably stack absolutely-positioned overlays over an active
-  // layout — characters can interleave at the same row/col. We replace the
-  // main view with the modal when one is open. Status bar stays visible so
-  // the user keeps the breadcrumbs.
+  // The modals below replace the main view when they are open. The status
+  // bar stays visible so the user keeps the breadcrumbs. Settings, New
+  // Session, `:repos` and the shell are pop-ups in front of the main view
+  // instead (0509/0511/0512; see `popup` below and tui/lib/Popup.jsx). An overlay without
+  // a solid fill lets the main view's characters show through it.
   if (modal === 'help') {
     return (
       <Box flexDirection="column" width={termCols} height={termRows} overflow="hidden">
@@ -2836,56 +2866,81 @@ export default function App({
       </Box>
     );
   }
-  if (modal === 'new' && newSlot) {
-    return (
-      <Box flexDirection="column" width={termCols} height={termRows} overflow="hidden">
-        <Box flexShrink={0} paddingX={2} paddingY={1}>
-          <NewSession
-            slot={newSlot}
-            repos={repos}
-            defaultModel={settings.defaultModel}
-            onLaunch={(payload) => { lastProviderRef.current = payload.provider; launchSession(payload); }}
-            onClose={() => { setModal(null); setNewSlot(null); }}
-            theme={theme}
-            width={modalWidth(84, 180)}
-            height={overlayHeight(termRows, toasts.length)}
-            providers={usableProviders}
-            initialProvider={lastProviderRef.current || settings.defaultProvider}
-            modelsFor={modelsForProvider}
-            defaultModelFor={newSessionDefaultModel}
-            modelLabel={providerModelLabel}
-          />
-        </Box>
-        <Box flexGrow={1} />
-        {feedbackStrip}
-        {renderStatusBar('command')}
-      </Box>
-    );
-  }
-  if (modal === 'settings') {
-    return (
-      <Box flexDirection="column" width={termCols} height={termRows} overflow="hidden">
-        <Box flexShrink={0} paddingX={2} paddingY={1}>
-          <Settings
-            settings={settings}
-            setSettings={setSettingsState}
-            onClose={() => { setSettingsTab(null); setModal(null); }}
-            theme={theme}
-            width={modalWidth(92, 140)}
-            rows={termRows}
-            providers={providerList}
-            initialTab={settingsTab}
-            onConnect={(id) => { pendingConnectRef.current = id; setLoginProviderId(id); setModal('login'); }}
-            onDisconnected={onSubscriptionDisconnected}
-            onProbed={onSubscriptionProbed}
-          />
-        </Box>
-        <Box flexGrow={1} />
-        {feedbackStrip}
-        {renderStatusBar('command')}
-      </Box>
-    );
-  }
+  // 0509/0511: Settings, New Session (with its Ctrl+B folder browser) and
+  // `:repos` are pop-ups in front of the main view (grid or side layout),
+  // centered on the terminal. The pop-up is the last child of withPopup's
+  // Box below, so Ink draws it last. See tui/lib/Popup.jsx for the two rules
+  // a pop-up needs: a solid fill, and nothing behind it that takes keys.
+  // App's key handler returns while `modal` is set.
+  const popupW = (max) => Math.max(20, Math.min(max, termCols - 8));
+  const popupBody = modal === 'settings' ? (
+      <Settings
+        settings={settings}
+        setSettings={setSettingsState}
+        onClose={() => { setSettingsTab(null); setModal(null); }}
+        theme={theme}
+        width={popupW(92)}
+        rows={termRows}
+        providers={providerList}
+        initialTab={settingsTab}
+        onConnect={(id) => { pendingConnectRef.current = id; setLoginProviderId(id); setModal('login'); }}
+        onDisconnected={onSubscriptionDisconnected}
+        onProbed={onSubscriptionProbed}
+      />
+  ) : modal === 'new' && newSlot ? (
+      <NewSession
+        slot={newSlot}
+        repos={repos}
+        defaultModel={settings.defaultModel}
+        onLaunch={(payload) => { lastProviderRef.current = payload.provider; launchSession(payload); }}
+        onClose={() => { setModal(null); setNewSlot(null); }}
+        theme={theme}
+        width={popupW(120)}
+        // The most rows it may take: one row stays clear above and below.
+        height={Math.max(1, termRows - 2)}
+        providers={usableProviders}
+        initialProvider={lastProviderRef.current || settings.defaultProvider}
+        modelsFor={modelsForProvider}
+        defaultModelFor={newSessionDefaultModel}
+        modelLabel={providerModelLabel}
+      />
+  ) : modal === 'shell' ? (
+      // 0512: the shell (`!`) is a pop-up too: about 80% of the window each
+      // way, so the main view shows around it. ShellOverlay sizes its PTY
+      // from these and paints its own cursor, so the box's place on screen
+      // does not matter to it.
+      <ShellOverlay
+        onClose={() => setModal(null)}
+        theme={theme}
+        width={Math.max(24, Math.min(termCols - 8, Math.max(80, Math.round(termCols * 0.8))))}
+        height={Math.max(8, Math.min(termRows - 4, Math.max(20, Math.round(termRows * 0.8))))}
+      />
+  ) : modal === 'repoPicker' ? (
+      <RepoPicker
+        current={settings.repoParents}
+        onPick={(absPath) => {
+          setSettingsState(s => ({ ...s, repoParents: [absPath] }));
+          setModal(null);
+          pushToast(`repo location → ${absPath}`, 'ok');
+        }}
+        onClose={() => setModal(null)}
+        theme={theme}
+        width={popupW(120)}
+        rows={termRows}
+      />
+  ) : null;
+  const popup = popupBody ? <Popup cols={termCols} rows={termRows}>{popupBody}</Popup> : null;
+  // One wrapper around both layouts, the pop-up always its second child: a
+  // resize across the side layout's minimum swaps grid and side, and the
+  // pop-up must keep its place in the tree, or it remounts and loses its
+  // state: Settings its tab, New Session what was typed (seen in a
+  // 150→112-column resize, 2026-12-09).
+  const withPopup = (view) => (
+    <Box width={termCols} height={termRows} overflow="hidden">
+      {view}
+      {popup}
+    </Box>
+  );
   const loginProvider = loginProviderId && providerList.find(p => p.id === loginProviderId);
   if (modal === 'login' && loginProvider) {
     // Back to SUBSCRIPTIONS either way; Settings remounts there and re-probes.
@@ -2909,29 +2964,6 @@ export default function App({
         <Box flexGrow={1} />
         {feedbackStrip}
         {renderStatusBar('normal')}
-      </Box>
-    );
-  }
-  if (modal === 'repoPicker') {
-    return (
-      <Box flexDirection="column" width={termCols} height={termRows} overflow="hidden">
-        <Box flexShrink={0} paddingX={2} paddingY={1}>
-          <RepoPicker
-            current={settings.repoParents}
-            onPick={(absPath) => {
-              setSettingsState(s => ({ ...s, repoParents: [absPath] }));
-              setModal(null);
-              pushToast(`repo location → ${absPath}`, 'ok');
-            }}
-            onClose={() => setModal(null)}
-            theme={theme}
-            width={modalWidth(84, 160)}
-            rows={termRows}
-          />
-        </Box>
-        <Box flexGrow={1} />
-        {feedbackStrip}
-        {renderStatusBar('command')}
       </Box>
     );
   }
@@ -2979,33 +3011,6 @@ export default function App({
       </Box>
     );
   }
-  if (modal === 'shell') {
-    // Shell overlay height: wrapper consumes paddingY=2 + FeedbackStrip (1) +
-    // StatusBar (1) = 4 rows. Mirror the zoom pattern exactly.
-    // FeedbackStrip is 1 header + max(1, toasts) rows, not 1 — this was
-    // `termRows - 4`, so a full strip made the overlay render 4 rows past the
-    // last screen row. Same undercount the zoom path had (0362), same
-    // consequence as the fleet view's: Ink cannot erase a frame taller than the
-    // terminal, so the screen tears and scrolls. Mirror zoom's math exactly.
-    // 0408: same clamp as zoom — the old Math.max(10, …) floor could exceed
-    // the terminal height. overlayHeight never lets the frame past the last row.
-    const shellHeight = overlayHeight(termRows, toasts.length);
-    return (
-      <Box flexDirection="column" width={termCols} height={termRows} overflow="hidden">
-        <Box flexShrink={0} paddingX={2} paddingY={1}>
-          <ShellOverlay
-            onClose={() => setModal(null)}
-            theme={theme}
-            width={modalWidth(80, 220)}
-            height={shellHeight}
-          />
-        </Box>
-        <Box flexGrow={1} />
-        {feedbackStrip}
-        {renderStatusBar('normal')}
-      </Box>
-    );
-  }
 
   // 0499: side-panel layout — the card column on the left, the selected
   // session (or its details) on the right. Same header, aggregate, feedback
@@ -3018,7 +3023,7 @@ export default function App({
     const paneW = sidePaneW(termCols, powerOn);
     const ptyDims = sidePtyDims(termCols, termRows, powerOn);
     const liveSelected = sideSelected ? (fleet.agentById?.(sideSelected.id) || null) : null;
-    return (
+    return withPopup(
       <Box flexDirection="column" width={termCols} height={termRows} overflow="hidden">
         {headerRow}
         <Box height={bodyH} flexShrink={0} overflow="hidden">
@@ -3037,7 +3042,10 @@ export default function App({
           <SidePane
             agent={sideSelected}
             liveAgent={liveSelected}
-            mode={sideMode}
+            // 0509: never typing behind the Settings pop-up. Settings cannot
+            // open from session mode today; this keeps a later path from
+            // sending its keys into claude.
+            mode={popup && sideMode === 'session' ? 'list' : sideMode}
             tab={sideTab}
             width={paneW}
             height={bodyH}
@@ -3062,8 +3070,11 @@ export default function App({
                 width={SIDE_POWER_W}
                 height={bodyH}
                 theme={theme}
-                wd={wattchdog?.data || null}
-                wdState={wattchdogState(wattchdog?.data, Date.now())}
+                // 0508: Wattchdog's snapshot only while fresh (it has the
+                // chip and per-app watts); otherwise mc's own reading.
+                {...(wattchdogState(wattchdog?.data, Date.now()) === 'fresh'
+                  ? { wd: wattchdog.data, wdState: 'fresh' }
+                  : { wd: macPower, wdState: macPower ? 'fresh' : 'gone' })}
                 agents={agents}
                 selectedId={sideSelected?.id || null}
                 scan={procScan}
@@ -3091,7 +3102,7 @@ export default function App({
     );
   }
 
-  return (
+  return withPopup(
     <Box flexDirection="column" width={termCols} height={termRows} overflow="hidden">
       {headerRow}
 

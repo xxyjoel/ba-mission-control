@@ -23,12 +23,15 @@
 //   }
 //
 // Re-read on demand; usageAgeText() flags numbers older than 10 minutes.
+// Never show readUsage() directly: run it through mergeUsage() (0513, below),
+// which drops the stale lower numbers that idle claudes write.
 // We avoid imports beyond fs/os/path so this module loads
 // before Ink is ready.
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { getConfigDir } from './configDir.js';
 
 const USAGE_FILE = join(homedir(), '.claude', 'abtop-rate-limits.json');
 
@@ -87,4 +90,86 @@ export function fmtReset(unixMs, now = Date.now()) {
   if (hr < 24) return `${hr}h ${min % 60}m`;
   const d = Math.floor(hr / 24);
   return `${d}d ${hr % 24}h`;
+}
+
+// ── 0513: hold the highest reading per plan window ────────────────────────
+// Why: abtop's status-line script runs inside EVERY claude on the machine.
+// Each run writes that claude's LAST KNOWN rate limits, stamped with the
+// current time (updated_at = write time, not data time). A claude idle since
+// last night still holds last night's numbers, so when its status line
+// redraws it overwrites today's 93% with yesterday's 80%, and the next busy
+// claude writes 93% back: the header flipped 93 → 80 → 93 (2026-12-10). Last
+// night's 80% carried the same seven_day resets_at as today's 94%.
+//
+// Within one window (same resets_at) the plan's used % only goes up until the
+// reset, so the highest reading is the true one and a lower one is stale.
+// Trade-off: if the plan's quota rises mid-window, the % really drops; mc then
+// shows the higher old number until the reset.
+//
+// Rules, per window (fiveHour and sevenDay apart):
+//   - a held window whose reset time has passed is dropped (unknown);
+//   - a read with no value, or whose reset time has passed, is ignored;
+//   - same window (resets_at within WINDOW_TOLERANCE_MS): keep the higher %;
+//   - a later window: start over with the read; an earlier one: ignore it;
+//   - a read that lacks a window never blanks a held one.
+// updatedAt (the "Xm old" marker) moves forward only when the read is taken.
+export const WINDOW_TOLERANCE_MS = 60_000;
+const EMPTY_WIN = Object.freeze({ usedPct: null, resetsAt: 0 });
+
+function mergeWindow(h, r, now) {
+  const held = h && h.usedPct != null && !(h.resetsAt && now >= h.resetsAt) ? h : null;
+  const read = r && r.usedPct != null && Number.isFinite(r.usedPct) && !(r.resetsAt && now >= r.resetsAt) ? r : null;
+  if (!read) return { win: held || EMPTY_WIN, took: false };
+  if (!held) return { win: read, took: true };
+  if (!read.resetsAt || !held.resetsAt) return { win: held, took: false };
+  const d = read.resetsAt - held.resetsAt;
+  if (d > WINDOW_TOLERANCE_MS) return { win: read, took: true };        // a later window
+  if (d < -WINDOW_TOLERANCE_MS) return { win: held, took: false };      // an earlier one
+  if (read.usedPct >= held.usedPct) return { win: { usedPct: read.usedPct, resetsAt: held.resetsAt }, took: true };
+  return { win: held, took: false };                                    // stale: lower
+}
+
+const sameWin = (a, b) => (a?.usedPct ?? null) === (b?.usedPct ?? null) && (a?.resetsAt || 0) === (b?.resetsAt || 0);
+
+// mergeUsage(held, read, now) → the usage to show. `held` is what mc showed
+// last (or loaded from disk), `read` is readUsage(). Returns `held` itself
+// when nothing changed, so a poll that finds a stale write does not re-render.
+export function mergeUsage(held, read, now = Date.now()) {
+  if (!held && !read) return null;
+  const five = mergeWindow(held?.fiveHour, read?.fiveHour, now);
+  const seven = mergeWindow(held?.sevenDay, read?.sevenDay, now);
+  const took = five.took || seven.took;
+  const updatedAt = took ? (read?.updatedAt || 0) : (held?.updatedAt || 0);
+  if (held && sameWin(held.fiveHour, five.win) && sameWin(held.sevenDay, seven.win) && held.updatedAt === updatedAt) return held;
+  if (five.win === EMPTY_WIN && seven.win === EMPTY_WIN && !took && !read) return null;
+  return {
+    updatedAt,
+    fiveHour: { usedPct: five.win.usedPct, resetsAt: five.win.resetsAt || 0 },
+    sevenDay: { usedPct: seven.win.usedPct, resetsAt: seven.win.resetsAt || 0 },
+    source: read?.source || held?.source || 'claude',
+  };
+}
+
+// The held reading survives a restart of mc: the first read after a restart
+// may be a stale write, and the user restarts mc often.
+const HELD_FILE = 'usage-held.json';
+export function loadHeldUsage() {
+  try {
+    const p = join(getConfigDir(), HELD_FILE);
+    if (!existsSync(p)) return null;
+    const u = JSON.parse(readFileSync(p, 'utf8'));
+    return u && typeof u === 'object' && u.sevenDay && u.fiveHour ? u : null;
+  } catch {
+    return null;
+  }
+}
+export function saveHeldUsage(u) {
+  if (!u) return;
+  try {
+    const dir = getConfigDir();
+    mkdirSync(dir, { recursive: true });
+    const p = join(dir, HELD_FILE);
+    writeFileSync(p + '.tmp', JSON.stringify(u));
+    renameSync(p + '.tmp', p);
+  } catch { /* best effort: a failed save only loses the hold across a restart */ }
 }

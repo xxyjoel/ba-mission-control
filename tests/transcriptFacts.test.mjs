@@ -210,8 +210,18 @@ test('parseEvent adds an edit as a side effect; the record reads the same', () =
   const plain = { type: 'user', timestamp: '2026-12-09T10:00:00Z', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] } };
   const withEdit = { ...plain, toolUseResult: editRec('/w/a.js', ['+x']).toolUseResult };
   const a = { ...emptyFacts() }, b = { ...emptyFacts() };
-  const ra = parseEvent(plain, a);
-  const rb = parseEvent(withEdit, b);
+  // parseEvent stamps lastConnectorTs with Date.now(). Freeze the clock for
+  // both calls: a millisecond tick between them failed this test once
+  // (2026-12-10, 1796925882265 vs …264).
+  const realNow = Date.now;
+  Date.now = () => 1_800_000_000_000;
+  let ra, rb;
+  try {
+    ra = parseEvent(plain, a);
+    rb = parseEvent(withEdit, b);
+  } finally {
+    Date.now = realNow;
+  }
   assert.deepEqual(rb, ra, 'the same return value');
   assert.equal(a.edits.length, 0);
   assert.equal(b.edits.length, 1);

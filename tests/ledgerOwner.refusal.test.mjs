@@ -26,6 +26,14 @@ test('recognises claude 2.1.273: "running as a background session"', () => {
   assert.equal(classifyEarlyExit(out, SOON), 'held-by-agent');
 });
 
+test('recognises claude 2.1.341: "That session is running in the background (<id8>)"', () => {
+  // Measured 2026-12-09 on slots 2 and 4 after an mc restart: not matched by
+  // any older pattern, so each slot auto-restarted into the refusal and errored.
+  const out = '\x1b[31mThat session is running in the background (7543d1d8). Run `claude attach 7543d1d8` to open it, or `claude stop 7543d1d8` first to resume it here. Add --fork-session to branch off a copy instead.\x1b[39m';
+  assert.equal(classifyEarlyExit(out, SOON), 'held-by-agent');
+  assert.equal(classifyEarlyExit('the job is running in the background now', SOON), null, 'needs the short id');
+});
+
 test('recognises the generic lock wording too', () => {
   assert.equal(classifyEarlyExit('fatal: locked by another process', SOON), 'held-by-agent');
 });
