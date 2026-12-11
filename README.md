@@ -502,16 +502,16 @@ no automatic stage-bound summary today.
 | `↵` | Zoom focused session — or open New Session if nothing is live |
 | `1`–`9`, `0` | Jump to slot 1–10 (slots 11+ via arrow nav or `:goto <slot>`) |
 | `[` / `]` | Switch to the previous / next **pane** — only when the grid pages (see LAYOUT → *Max windows per pane*) |
-| `Esc` | Open settings menu (or close current overlay) |
+| `Esc` | Open the settings menu, a pop-up centered on the window in front of the cards (or close the current overlay) |
 | `,` | Settings menu |
 | `B` | Broadcast modal — types the message into each targeted session **and submits it** (no manual Enter per session) |
 | `D` | Fleet dashboard — sortable one-row-per-slot table for at-scale triage |
-| `n` / `Ctrl+N` | New session — appended below the last active card (fills a killed-slot hole only when there's no room to append) |
+| `n` / `Ctrl+N` | New session, a pop-up centered on the window (`Ctrl+B` inside it browses folders) — appended below the last active card (fills a killed-slot hole only when there's no room to append) |
 | `P` / `R` | Pause (SIGSTOP) / Resume (SIGCONT) |
 | `K` | Kill — **uppercase only** (lowercase `k` stays vim-up and never kills); armed by first press (3s window); confirms on second `K`. `:kill <slot>` follows the same arm/confirm flow; `:kill! <slot>` bypasses. |
 | `A` | Approve — send a generic "continue" message to the focused session. Only accepted while the session is **waiting** for input (a warn toast explains otherwise) |
 | `Shift+Tab` | Cycle focused session's permission mode: `plan → auto → acceptEdits` |
-| `!` | Open shell overlay — a persistent `$SHELL` pane for `aws sso login`, `git`, `kubectl`, etc. |
+| `!` | Open shell overlay — a persistent `$SHELL` pane for `aws sso login`, `git`, `kubectl`, etc. A pop-up about 80% of the window, centered, with the cards around it. `Ctrl+Q` closes it. |
 | `?` | Help |
 | `/` | Filter — type a substring (matches name/branch/model/status); non-matches dim. Press `/` again to clear. |
 | `:` | Command bar (see below) |
@@ -764,7 +764,7 @@ The overlay chrome matches the Zoom modal: `shell · <$SHELL> · <cwd>` in the h
 | `:resume <slot ...>` | Rehydrate saved session(s) from disk via `claude --resume` (bare `:resume` with an empty focused slot restores that slot) |
 | `:sessions` | Show saved sessions (toast) |
 | `:forget <slot>` | Drop the saved session for a slot |
-| `:repos` | Open the folder picker to choose where repos are scanned. The chosen folder **replaces** the built-in defaults. `:repos clear` resets to defaults. |
+| `:repos` | Open the folder picker, a pop-up centered on the window, to choose where repos are scanned. The chosen folder **replaces** the built-in defaults. `:repos clear` resets to defaults. |
 | `:update` | Report **claude version drift**: the on-disk `claude --version` vs the version each live session actually launched on (running processes keep their old binary until restarted). Drifted slots get a fleet-log line; converge by quit+relaunch. |
 | `:whoami` (or `:auth`) | Re-probe `claude auth status` and surface email + subscription |
 | `:usage` | Re-read plan-side rate-limit telemetry (`5h` and `7d` quota %) |

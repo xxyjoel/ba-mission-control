@@ -33,6 +33,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   dashboard.
 - `new reply · read it →` is light orange, set apart from the green
   `your turn →`.
+- Settings (`Esc` or `,`), New Session (`n`, with its `Ctrl+B` folder
+  browser), `:repos` and the shell (`!`) open as pop-ups, centered on the
+  window, in front of the cards. Settings keeps one height for every tab.
+  The shell takes about 80% of the window each way.
 
 ### Fixed
 - The plan's 7d (and 5h) percentage no longer drops back to an old value.

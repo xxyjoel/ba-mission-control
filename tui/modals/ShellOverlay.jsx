@@ -261,17 +261,24 @@ export default function ShellOverlay({ onClose, theme, width, height }) {
       flexDirection="column"
       borderStyle="bold"
       borderColor={theme?.accent}
+      // 0512: a pop-up (App.jsx). The fill covers the main view behind it.
+      backgroundColor={theme?.bg}
       paddingX={2}
       paddingY={1}
       width={outerW}
+      flexShrink={0}
     >
       {/* Header */}
-      <Box>
-        <Text color={theme?.accent}>shell</Text>
-        <Text color={theme?.faint}> · </Text>
-        <Text color={theme?.fg}>{shellName}</Text>
-        <Text color={theme?.faint}> · </Text>
-        <Text color={theme?.dim}>{spawnCwd}</Text>
+      {/* 0512: one row. A long folder ends in … instead of wrapping: in the
+          pop-up's narrower box, a wrapped path squeezed "shell" to "shel". */}
+      <Box flexWrap="nowrap" overflow="hidden">
+        <Box flexShrink={0}>
+          <Text color={theme?.accent}>shell</Text>
+          <Text color={theme?.faint}> · </Text>
+          <Text color={theme?.fg}>{shellName}</Text>
+          <Text color={theme?.faint}> · </Text>
+        </Box>
+        <Text color={theme?.dim} wrap="truncate">{spawnCwd}</Text>
       </Box>
 
       {/* Terminal viewport */}

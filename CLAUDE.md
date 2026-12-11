@@ -45,8 +45,14 @@ The TUI reads `fleet.snapshot()` directly and subscribes to
 - Ink layout: when placing cards in a horizontal flex row, give each child an
   explicit `width={N}` (computed from `stdout.columns`) — `flexGrow={1}` alone
   biases earlier children content-first. See `App.jsx` for the pattern.
-- Modals replace the main view. Don't attempt absolute positioning to overlay
-  — Ink's `position: 'absolute'` is unreliable for terminal stacking.
+- Modals replace the main view, except Settings, New Session, `:repos` and
+  the shell (`!`), which are pop-ups in front of it (`tui/lib/Popup.jsx`,
+  `popup` in `App.jsx`). A new pop-up needs both of these rules:
+  - Its outer Box has a solid `backgroundColor`. Ink 7 then paints over the
+    main view. Without the fill, the text behind shows through the pop-up.
+  - Nothing behind it takes keys or places the terminal cursor. App's key
+    handler returns while `modal` is set; a live claude pane behind it stays
+    passive.
 - `useInput` requires a real TTY. In tests / non-TTY environments it errors
   with "Raw mode is not supported"; that's expected and not a code bug.
 - Settings live in `~/.config/claude-mc/settings.json`. Schema is in
