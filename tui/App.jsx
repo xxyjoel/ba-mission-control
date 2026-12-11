@@ -60,7 +60,7 @@ import { versionLine, VERSION } from './lib/version.js';
 import { removeSession } from '../server/claudeSessions.mjs';
 import { probeClaudeVersion } from './lib/claudeVersion.js';
 import { watchInstall } from './lib/installWatch.js';
-import { readUsage, fmtReset } from './lib/usage.js';
+import { readUsage, fmtReset, mergeUsage, loadHeldUsage, saveHeldUsage } from './lib/usage.js';
 import { dlog } from './lib/debugLog.js';
 import { postSlack } from './lib/slack.js';
 import { listRecentRepos } from '../server/repos.mjs';
@@ -283,7 +283,9 @@ export default function App({
   const [settings, setSettingsState] = useState(loadSettings);
   const [theme, setTheme] = useState(() => THEMES[settings.theme] || THEMES[DEFAULT_THEME]);
   const [auth, setAuth] = useState(initialAuth || null);
-  const [usage, setUsage] = useState(() => readUsage());
+  // 0513: never readUsage() alone — mergeUsage keeps the highest reading per
+  // plan window, so an idle claude's stale write cannot pull the % down.
+  const [usage, setUsage] = useState(() => mergeUsage(loadHeldUsage(), readUsage()));
 
   const [focusedSlot, setFocusedSlot] = useState(1);
   const [modal, setModal] = useState(null);  // null | 'help' | 'bcast' | 'new' | 'settings' | 'zoom' | 'shell' | 'login'
@@ -891,13 +893,14 @@ export default function App({
   useEffect(() => {
     const t = setInterval(() => {
       const u = readUsage();
-      // Identity-compare on the file's own timestamp: readUsage() allocates a
-      // fresh object every call, so an unconditional setUsage forces a full
-      // (discarded) Ink frame every 8s even when the numbers didn't move.
-      if (u) setUsage(prev => (prev && prev.updatedAt === u.updatedAt) ? prev : u);
+      // 0513: mergeUsage returns `prev` itself when nothing changed (and for
+      // a stale lower write), so a quiet poll does not force an Ink frame.
+      setUsage(prev => mergeUsage(prev, u));
     }, 8000);
     return () => clearInterval(t);
   }, []);
+  // 0513: keep the held reading across restarts of mc.
+  useEffect(() => { saveHeldUsage(usage); }, [usage]);
 
   // ── Claude CLI upgrade → re-probe aliases ───────────────
   // Upgrades do not restart mc. Boot already runs autoProbeOnVersionChange;
@@ -1991,7 +1994,7 @@ export default function App({
         return null;
       }
       case 'usage': {
-        const u = readUsage();
+        const u = mergeUsage(usage, readUsage());
         setUsage(u);
         if (!u) {
           pushToast(`no usage data — ~/.claude/abtop-rate-limits.json is missing (the abtop status-line script writes it)`, 'warn');

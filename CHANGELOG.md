@@ -35,6 +35,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `your turn →`.
 
 ### Fixed
+- The plan's 7d (and 5h) percentage no longer drops back to an old value.
+  Every claude writes its last known numbers to abtop's file with the current
+  time, so an idle claude wrote yesterday's 80% over today's 94%. mc keeps the
+  highest reading for each window until it resets.
 - A slot whose transcript, hook status or sub-agent file cannot be opened,
   or whose restart fails to spawn, no longer exits mc.
 - A slot whose conversation claude holds in a background session no longer

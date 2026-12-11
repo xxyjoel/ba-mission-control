@@ -895,6 +895,15 @@ does not write that file itself: the separate [abtop](https://github.com/graykod
 tool's status-line script does, from the data claude passes its status line.
 Without abtop wired into your status line, the header shows no plan numbers.
 
+Every claude on the machine runs that script and writes its **last known**
+numbers, stamped with the current time. A claude that has been idle since
+yesterday writes yesterday's lower percentage. Within one window (the same
+reset time) the used percentage only goes up, so mc keeps the highest
+reading for each window and ignores lower ones. It saves that reading in
+`~/.config/claude-mc/usage-held.json`, so a restart keeps it too. After the
+window resets, mc starts over. If your plan's quota grows mid-week, mc shows
+the higher old percentage until the reset.
+
 ```
 plan  5h 1% ↻4h 50m  ·  7d 29% ↻2d 19h
 ```
