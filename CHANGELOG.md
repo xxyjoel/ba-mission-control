@@ -17,10 +17,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     listening ports under the session's claude, orphan ports (`x` then `y`
     stops one), MCP servers, plugins and skills read from claude's
     transcript, and background shells and agents.
-  - **changes**: the session's recent code edits as a diff, and what is
-    uncommitted in its folder. `↑` `↓` still move between cards. `↵` steps
-    in to read: `↑` `↓` / `PgUp` `PgDn` scroll, `←` `→` change file, `Esc`
-    steps back.
+  - **changes**: the files uncommitted in the session's folder, from git.
+    A wide pane shows the selected file's diff beside the list. `↵` steps
+    in: `↑` `↓` pick a file, `↵` opens its whole diff, `Esc` steps back.
+    With nothing uncommitted, it shows the session's own recent edits.
 - A power column from 180 columns: the Mac's power on top, the sessions'
   share of it below. mc reads the Mac's watts and battery itself from the
   battery gauge. Wattchdog, when it runs, adds the chip's watts and the top

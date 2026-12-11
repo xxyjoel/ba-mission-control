@@ -40,7 +40,7 @@ const SECTIONS = [
     ['Type into the selected session', '↵  (enter)'],
     ['Back to the card list', 'ctrl+q'],
     ['Right pane: session → details → changes', 'tab'],
-    ['Changes tab: step in (↑↓ ← → move, Esc out)', '↵'],
+    ['Changes tab: step in; ↑↓ pick a file, ↵ open it, Esc out', '↵'],
     ['Stop the first orphan port (asks first)', 'x  then  y'],
     ['Narrower than 115 or shorter than 24', 'the grid and zoom come back'],
   ]},

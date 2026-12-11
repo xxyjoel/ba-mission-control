@@ -583,19 +583,36 @@ selected session's own claude screen fills the middle. From 180 columns, a
   first re-checks that the same program still holds that pid and port, then
   sends SIGTERM to that one process. mc remembers where a port came from only
   while it runs: ports orphaned before mc started are not shown.
-- **Changes** shows the selected session's recent code edits, newest first,
-  as a diff. `↑` `↓` still move between cards, and the tab follows the
-  selection. `↵` steps in to read: one file at a time, with `↑` `↓` /
-  `PgUp` `PgDn` to scroll, `←` `→` to change file, and `Esc` (or `Ctrl+Q`)
-  to step back. While reading, every other key is ignored.
-  - The edits come from claude's transcript: each Edit or Write result
+- **Changes** lists the files that are uncommitted in the selected
+  session's folder, newest change first, from git. `↑` `↓` still move
+  between cards, and the tab follows the selection.
+  - Each file shows its lines added and removed (`+9 −3`), `new` for an
+    untracked file, `binary`, or `deleted`. `●` marks a file this session
+    edited.
+  - When the pane is at least 80 columns inside, the selected file's diff
+    sits to the right of the list. A narrower pane shows the list only.
+  - `↵` steps in. `↑` `↓` / `PgUp` `PgDn` pick a file. `↵` or `→` opens its
+    whole diff: `↑` `↓` / `PgUp` `PgDn` scroll and `←` `→` change file.
+    `Esc` goes back to the files, and `Esc` again back to the cards.
+    `Ctrl+Q` goes straight back to the cards. While reading, every other
+    key is ignored.
+  - When git finds nothing uncommitted, or the folder is not a repository,
+    the tab shows the session's own recent edits instead, newest first, as
+    a diff. `↵` steps in to read them one file at a time, with the same
+    keys.
+  - The session's edits come from claude's transcript: each Edit or Write result
     carries its patch. mc keeps the last 30 edits a session, 200 lines each.
     Edits made with shell commands leave no patch, so they are not listed.
   - The **git** row shows what is uncommitted in the session's folder
-    (`git diff --numstat HEAD` and the untracked count). It covers edits by
+    (`git diff --numstat HEAD` and the untracked files). It covers edits by
     anyone, not only this session. git runs only while the details or
     changes tab shows a session: every 10 s and after each new edit, with a
     1.5 s time limit. A failed read says what failed; it never shows 0.
+  - One file's diff is `git diff HEAD -- <file>`, read 150 ms after the
+    selection settles and every 10 s while it shows. An untracked file is
+    read from disk instead: regular files only, up to 256 KB. A file with
+    a zero byte shows as binary. mc keeps up to 4,000 lines of one diff and
+    500 files in the list.
   - Code is drawn as text only: escape sequences and control characters are
     removed first, and long lines end in `…` instead of wrapping.
 - Ports and processes are read with `ps` and `lsof` every 10 s, and only while
@@ -948,7 +965,8 @@ tui/
   side/
     SideList.jsx      The side layout's card column
     SidePane.jsx      The side layout's session / details / changes pane
-    changesLines.js   The changes tab's rows (browse and read), pure
+    changesLines.js   The changes tab's rows for the session's own edits, pure
+    gitFilesLines.js  The changes tab's git view: file list, diff preview, open file, pure
     PowerColumn.jsx   The side layout's power column; its rows come from powerModel.js
   lib/
     themes.js         7 palettes (BlueArch / Tokyo Night / Gruvbox / Catppuccin / Solarized / Amber / Matrix)
@@ -975,7 +993,7 @@ server/
   mockAgent.mjs       Fixture-driven Agent stand-in for UX iteration (MC_MOCK)
   fixtures/           JSONL fixtures replayed by MockAgent
   git.mjs             branch / dirty / ahead-behind via `git`
-  gitChanges.mjs      The changes tab's git row: uncommitted files and lines (async, time-limited)
+  gitChanges.mjs      The changes tab's git data: uncommitted files, lines, one file's diff (async, time-limited)
   transcriptFacts.mjs Facts read from claude's transcript: worked time, MCP, skills, code edits
   procTree.mjs        Processes and listening ports under each claude (ps + lsof, side layout only)
   macPower.mjs        mc's own power reading for the power column (ioreg battery gauge, CPU)

@@ -161,8 +161,13 @@ function rowParts(r, width, numbers) {
 
 // One edit's rows: its hunks, a gap row between hunks.
 function editBody(e, width, numbers, context) {
+  return diffBody(e.hunks, width, numbers, context);
+}
+
+// 0514: the rows of any list of hunks (also the git file view's body).
+export function diffBody(hunks, width, numbers, context) {
   const out = [];
-  (e.hunks || []).forEach((h, i) => {
+  (hunks || []).forEach((h, i) => {
     const rows = hunkRows(h, context);
     if (i > 0 && rows.length && !rows[0].gap) out.push(rowParts({ gap: true, num: rows[0].num }, width, numbers));
     for (const r of rows) out.push(rowParts(r, width, numbers));
@@ -178,7 +183,7 @@ function notes(e) {
 }
 
 // Every row fits the width: cut part by part.
-function fitRows(lines, W) {
+export function fitRows(lines, W) {
   return lines.map(parts => {
     let left = W;
     const out = [];
