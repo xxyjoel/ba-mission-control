@@ -12,6 +12,9 @@
 // 0505: a third tab, changes — the session's recent code edits. In list mode
 // it follows the selection; ↵ steps in (read mode: the border turns white,
 // App's key handler scrolls and switches files, Esc steps back out).
+// 0514: when git finds changed files in the session's folder, the tab shows
+// them instead (gitFilesLines.js): the files in a column, the selected
+// file's short diff beside them when the pane is wide; ↵ opens a file.
 
 import React from 'react';
 import { Box, Text } from 'ink';
@@ -20,6 +23,7 @@ import { resolveAgentModel, modelColor } from '../lib/models.js';
 import { fmtK, fmtDurShort, workedTimeMs, conversationAgeMs, trunc, humanize, UNKNOWN } from '../lib/format.js';
 import { detailsLines } from './detailsLines.js';
 import { changesBrowse, changesRead } from './changesLines.js';
+import { gitListView, gitFileView, gitListOn, GIT_HINTS } from './gitFilesLines.js';
 
 function toneColor(tone, theme) {
   return {
@@ -64,10 +68,20 @@ export function infoParts(agent, width, now = Date.now()) {
 
 // 0505: the changes tab. Browse in list mode; read (one file, scrolled) once
 // stepped in. onMeasure hands App the counts its key handler clamps with.
-function ChangesTab({ agent, git, reading, view, width, rows, theme, onMeasure }) {
-  const r = reading
-    ? changesRead({ agent, git, width, rows, file: view?.file || 0, filePath: view?.filePath || null, scroll: view?.scroll || 0 })
-    : changesBrowse({ agent, git, width, rows });
+// 0514: the git view when it is the kind on screen (see changesKind).
+export function changesKind(reading, view, git) {
+  return reading ? (view?.kind === 'git' ? 'git' : 'edits') : (gitListOn(git) ? 'git' : 'edits');
+}
+
+function ChangesTab({ agent, git, gitPatch, reading, view, width, rows, theme, onMeasure }) {
+  const sel = { file: view?.file || 0, filePath: view?.filePath || null };
+  const r = changesKind(reading, view, git) === 'git'
+    ? (reading && view?.open
+      ? gitFileView({ agent, git, patch: gitPatch, width, rows, ...sel, scroll: view?.scroll || 0 })
+      : gitListView({ agent, git, patch: gitPatch, width, rows, ...sel, stepped: reading }))
+    : reading
+      ? changesRead({ agent, git, width, rows, ...sel, scroll: view?.scroll || 0 })
+      : changesBrowse({ agent, git, width, rows });
   onMeasure?.(r);
   return (
     <Box flexDirection="column" width={width} height={rows} overflow="hidden">
@@ -106,7 +120,7 @@ function DetailsTab({ agent, proc, orphans, git, width, rows, theme }) {
 export default function SidePane({
   agent, liveAgent, mode, tab, width, height, ptyCols, ptyRows, theme,
   hideUpdateBanner = true, onExitSession, proc, orphans = [],
-  git = null, changesView = null, onChangesMeasure,
+  git = null, gitPatch = null, changesView = null, onChangesMeasure,
 }) {
   const typing = mode === 'session';
   const reading = mode === 'read';
@@ -118,10 +132,13 @@ export default function SidePane({
   // 0502: in session mode the keys are in the status bar and the tab-row
   // corner already; the footer stays empty (its row stays, so the PTY size
   // does not depend on the mode).
+  const gitKind = tab === 'changes' && changesKind(reading, changesView, git) === 'git';
   const footer = !agent ? 'n to launch a session'
     : typing ? ''
+    : reading && gitKind ? GIT_HINTS[changesView?.open ? 'open' : 'list']
     : reading ? '↑↓ PgUp PgDn scroll · ← → file · Esc back to the list'
     : tab === 'details' ? `Tab → changes · ↵ to type into this session${hasOrphan ? ' · x stop an orphan port' : ''}`
+    : tab === 'changes' && gitKind ? GIT_HINTS.browse
     : tab === 'changes' ? '↑↓ another session · ↵ step in to read · Tab → session'
     : 'live view · ↵ to type into this session · Tab → details';
   const stepped = typing || reading;
@@ -138,7 +155,7 @@ export default function SidePane({
           </Text>
         ))}
         <Box flexGrow={1} />
-        <Text color={theme.faint}>{typing ? 'Ctrl+Q back to list' : reading ? 'Esc back to list' : 'Tab switch'}</Text>
+        <Text color={theme.faint}>{typing ? 'Ctrl+Q back to list' : reading && gitKind && changesView?.open ? 'Esc back to files' : reading ? 'Esc back to list' : 'Tab switch'}</Text>
       </Box>
       <Box height={1} overflow="hidden" paddingX={1}>
         <Text wrap="truncate">
@@ -154,7 +171,7 @@ export default function SidePane({
         ) : tab === 'details' ? (
           <DetailsTab agent={agent} proc={proc} orphans={orphans} git={git} width={innerW} rows={bodyRows} theme={theme} />
         ) : tab === 'changes' ? (
-          <ChangesTab agent={agent} git={git} reading={reading} view={changesView}
+          <ChangesTab agent={agent} git={git} gitPatch={gitPatch} reading={reading} view={changesView}
             width={innerW} rows={bodyRows} theme={theme} onMeasure={onChangesMeasure} />
         ) : (
           <PtyPane

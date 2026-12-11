@@ -78,7 +78,7 @@ export function fitHints(room, keyHints = KEY_HINTS, navHints = NAV_HINTS) {
   return { keys: room - 4 >= 3 ? trunc(keyHints, room - 4) : '', nav: false };
 }
 
-export default function StatusBar({ mode = 'normal', focused, cmdMode = 'normal', cmdBuffer = '', filterActive = '', theme, cols, tab = 'session' }) {
+export default function StatusBar({ mode = 'normal', focused, cmdMode = 'normal', cmdBuffer = '', filterActive = '', theme, cols, tab = 'session', readHints }) {
   const storeReadOnly = isStoreReadOnly();
   // When the user is typing in the command bar, override the mode chip so
   // the focus is unambiguous.
@@ -96,7 +96,8 @@ export default function StatusBar({ mode = 'normal', focused, cmdMode = 'normal'
     + (storeReadOnly ? 13 : 0) + (SANDBOXED ? 17 : 0) + (debugKeys ? 12 : 0)
     + cellWidth(` ${m.label} `) + cellWidth(`  [${focused ? focused.slot : '-'}] ${focused?.name || 'empty'}`)
     + (filterActive ? cellWidth(`  filter /${filterActive} (/ to clear)`) : 0);
-  const keyHints = mode === 'session' ? SESSION_HINTS : mode === 'read' ? READ_HINTS : KEY_HINTS;
+  // 0514: the changes tab's git view passes its own read hints per level.
+  const keyHints = mode === 'session' ? SESSION_HINTS : mode === 'read' ? (readHints || READ_HINTS) : KEY_HINTS;
   const listParts = listNavParts(tab);
   const navHints = mode === 'session' || mode === 'read' ? '' : mode === 'list' ? partsText(listParts) : NAV_HINTS;
   const hints = fitHints(width - usedW, keyHints, navHints);

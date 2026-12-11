@@ -42,7 +42,8 @@ import { loadSettings, saveSettings, FLEET_LOG_LINES_MAX } from './lib/settings.
 import { nextLaunchSlot } from './lib/slots.js';
 import { computeGridLayout, chunkRows, MAX_TOAST_ROWS } from './lib/gridLayout.js';
 import { zoomModalWidth } from './lib/zoomGeometry.js';
-import { fleetViewportDims, sideActive, sideBodyH, sidePaneW, sidePtyDims, sideListWindow, sidePowerOn, SIDE_POWER_W } from './lib/sideLayout.js';
+import { fleetViewportDims, sideActive, sideBodyH, sidePaneW, sidePtyDims, sideListWindow, sidePowerOn, SIDE_POWER_W, SIDE_PANE_CHROME_COLS } from './lib/sideLayout.js';
+import { gitListOn, gitFileIndex, TWO_COL_MIN_W, GIT_READ_HINTS } from './side/gitFilesLines.js';
 import SideList from './side/SideList.jsx';
 import SidePane from './side/SidePane.jsx';
 import { ProcWatch, SCAN_EVERY_MS } from '../server/procTree.mjs';
@@ -66,7 +67,7 @@ import { dlog } from './lib/debugLog.js';
 import { postSlack } from './lib/slack.js';
 import { listRecentRepos } from '../server/repos.mjs';
 import { claudeSessionPath } from '../server/sessionFileTailer.mjs';
-import { gitChangeSummary } from '../server/gitChanges.mjs';
+import { gitChangeSummary, gitFilePatch } from '../server/gitChanges.mjs';
 import { findTranscriptPath as findCursorTranscriptPath } from '../server/providers/cursor/transcriptTailer.mjs';
 import { getConfigDir, isSandboxed } from './lib/configDir.js';
 import { isDebugKeysActive, setDebugKeysActive, clearDebugKeysLog, DEBUG_KEYS_PATH } from './lib/debugKeys.js';
@@ -225,6 +226,9 @@ const SIDE_SEEN_MS = 2000;
 // tab comes on screen (or after its next edit), then every GIT_EVERY_MS.
 const GIT_DELAY_MS = 400;
 const GIT_EVERY_MS = 10_000;
+// 0514: the selected file's diff is read this long after the selection
+// settles, so holding ↓ through the list starts one git, not one per row.
+const PATCH_DELAY_MS = 150;
 
 // Height budget for the full-screen overlays (zoom, shell). The frame is:
 //   wrapper paddingY (2) + overlay body + FeedbackStrip (1 header +
@@ -299,9 +303,14 @@ export default function App({
   // changesView: the session stepped into, and its file and scroll.
   // changesMeasureRef: the counts the last draw used (the keys clamp by it).
   // gitSummary: the git row, kept with the session and folder it was read for.
-  const [changesView, setChangesView] = useState({ id: null, file: 0, filePath: null, scroll: 0 });
+  // 0514: kind 'git' (the folder's changed files) or 'edits' (the session's
+  // own edits), fixed at step-in so a commit mid-read does not swap the
+  // layout. open: a git file's whole diff is on screen.
+  const [changesView, setChangesView] = useState({ id: null, kind: 'edits', file: 0, filePath: null, scroll: 0, open: false });
   const changesMeasureRef = useRef(null);
   const [gitSummary, setGitSummary] = useState(null);
+  // 0514: { key, base, path, result } — the diff of the file the git view shows.
+  const [gitPatch, setGitPatch] = useState(null);
   // 0500: the last process/port scan ({ bySlot, ports, orphans }) while the
   // side panel is on, and an orphan-port stop waiting for y / n.
   const [procScan, setProcScan] = useState(null);
@@ -1118,7 +1127,9 @@ export default function App({
     let stopped = false;
     const read = () => {
       gitChangeSummary(cwd)
-        .then((r) => { if (!stopped) setGitSummary({ key: gitKey, result: r }); })
+        // 0514: one slow read keeps the last good list on screen, so a
+        // timeout does not pull the file list out from under a read.
+        .then((r) => { if (!stopped) setGitSummary(prev => (r.state === 'timeout' && prev?.key === gitKey && prev.result?.state === 'ok') ? prev : { key: gitKey, result: r }); })
         .catch(() => {});
     };
     const first = setTimeout(read, GIT_DELAY_MS);
@@ -1126,6 +1137,36 @@ export default function App({
     return () => { stopped = true; clearTimeout(first); clearInterval(every); };
   }, [gitKey, gitEditSig]);
   const gitShown = gitSummary && gitSummary.key === gitKey ? gitSummary.result : null;
+
+  // 0514: the diff of the file the git view shows — the first (newest) file
+  // in browse when the pane is wide enough for the preview, the selected
+  // file once stepped in. Read PATCH_DELAY_MS after the selection settles,
+  // then every GIT_EVERY_MS; a change to that file's counts or time reads it
+  // again. While a new read runs, the last diff of the same file stays up.
+  const gitPaneWide = sideOn && (sidePaneW(termSize.cols, sidePowerOn(settings.powerColumn, termSize.cols)) - SIDE_PANE_CHROME_COLS) >= TWO_COL_MIN_W;
+  const gitReading = sideMode === 'read' && changesView.kind === 'git';
+  let patchEntry = null;
+  if (gitKey && sideTab === 'changes' && gitListOn(gitShown) && (gitReading ? (changesView.open || gitPaneWide) : (sideMode === 'list' && gitPaneWide))) {
+    patchEntry = gitShown.list[gitReading ? gitFileIndex(gitShown.list, changesView.file, changesView.filePath) : 0];
+  }
+  const patchBase = patchEntry ? `${gitKey}\0${patchEntry.path}` : null;
+  const patchKey = patchEntry ? `${patchBase}\0${patchEntry.added}/${patchEntry.removed}/${patchEntry.mtime}/${patchEntry.deleted}` : null;
+  const patchArgs = useRef(null);
+  patchArgs.current = patchEntry ? { cwd: gitKey.slice(gitKey.indexOf('\0') + 1), path: patchEntry.path, untracked: !!patchEntry.untracked, noCommits: !!gitShown?.noCommits } : null;
+  useEffect(() => {
+    if (!patchKey) return undefined;
+    const a = patchArgs.current;
+    let stopped = false;
+    const read = () => {
+      gitFilePatch(a.cwd, a.path, { untracked: a.untracked, noCommits: a.noCommits })
+        .then((r) => { if (!stopped) setGitPatch({ key: patchKey, base: patchBase, path: a.path, result: r }); })
+        .catch(() => {});
+    };
+    const first = setTimeout(read, PATCH_DELAY_MS);
+    const every = setInterval(read, GIT_EVERY_MS);
+    return () => { stopped = true; clearTimeout(first); clearInterval(every); };
+  }, [patchKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const patchShown = gitPatch && patchBase && gitPatch.base === patchBase ? { path: gitPatch.path, result: gitPatch.result } : null;
 
   // If the focused slot is empty (e.g., the user just killed it) and
   // there's another live agent, slide focus to the nearest live one so
@@ -2075,6 +2116,50 @@ export default function App({
     // settings, q can't quit and a digit can't jump to a card mid-read.
     // (Ctrl+C still quits: Ink handles it before any handler.)
     if (sideOn && sideMode === 'read' && !modal) {
+      const vimR = settings.vimKeys;
+      // 0514: the git view has two levels. The file list: ↑↓ pick a file,
+      // ↵ or → open it, Esc back to the cards. An open file: ↑↓ PgUp PgDn
+      // scroll, ← → another file, Esc back to the file list. Ctrl+Q leaves
+      // read mode from either.
+      if (changesView.kind === 'git') {
+        const m = changesMeasureRef.current || {};
+        const n = Math.max(0, m.files || 0);
+        const cur = m.file | 0;
+        if (key.ctrl && input === 'q') { setSideMode('list'); return; }
+        if (!changesView.open) {
+          if (key.escape) { setSideMode('list'); return; }
+          const page = Math.max(1, m.page || 1);
+          const pick = (d) => {
+            const idx = Math.max(0, Math.min(Math.max(0, n - 1), cur + d));
+            if (idx === cur) return;
+            setChangesView(v => ({ ...v, file: idx, filePath: m.paths?.[idx] ?? null }));
+          };
+          if (key.upArrow || (vimR && input === 'k')) pick(-1);
+          else if (key.downArrow || (vimR && input === 'j')) pick(1);
+          else if (key.pageUp) pick(-page);
+          else if (key.pageDown || input === ' ') pick(page);
+          else if ((key.return || key.rightArrow || (vimR && input === 'l')) && n) {
+            setChangesView(v => ({ ...v, open: true, scroll: 0, file: cur, filePath: m.paths?.[cur] ?? null }));
+          }
+          return;
+        }
+        if (key.escape) { setChangesView(v => ({ ...v, open: false, scroll: 0 })); return; }
+        const page = Math.max(1, m.page || 1);
+        const maxScroll = Math.max(0, (m.total || 0) - page);
+        const scrollBy = (d) => setChangesView(v => ({ ...v, scroll: Math.max(0, Math.min(maxScroll, (v.scroll | 0) + d)) }));
+        const fileBy = (d) => {
+          const idx = Math.max(0, Math.min(Math.max(0, n - 1), cur + d));
+          if (idx === cur) return;
+          setChangesView(v => ({ ...v, file: idx, filePath: m.paths?.[idx] ?? null, scroll: 0 }));
+        };
+        if (key.upArrow || (vimR && input === 'k')) scrollBy(-1);
+        else if (key.downArrow || (vimR && input === 'j')) scrollBy(1);
+        else if (key.pageUp) scrollBy(-page);
+        else if (key.pageDown || input === ' ') scrollBy(page);
+        else if (key.leftArrow || (vimR && input === 'h')) fileBy(-1);
+        else if (key.rightArrow || (vimR && input === 'l')) fileBy(1);
+        return;
+      }
       if (key.escape || (key.ctrl && input === 'q')) { setSideMode('list'); return; }
       const m = changesMeasureRef.current || {};
       const page = Math.max(1, m.page || 1);
@@ -2183,7 +2268,10 @@ export default function App({
       if (key.return && sideSelected) {
         // 0505: ↵ on the changes tab steps in to read, not to type.
         if (sideTab === 'changes') {
-          setChangesView({ id: sideSelected.id, file: 0, filePath: null, scroll: 0 });
+          // 0514: the git view when git found changed files, else the
+          // session's edits. Fixed here for the whole read.
+          const kind = gitListOn(gitShown) ? 'git' : 'edits';
+          setChangesView({ id: sideSelected.id, kind, file: 0, filePath: null, scroll: 0, open: false });
           setSideMode('read');
           return;
         }
@@ -2755,6 +2843,7 @@ export default function App({
       theme={theme}
       cols={termSize.cols}
       tab={sideTab}
+      readHints={changesView.kind === 'git' ? GIT_READ_HINTS[changesView.open ? 'open' : 'list'] : undefined}
     />
   );
 
@@ -3055,6 +3144,7 @@ export default function App({
             hideUpdateBanner={settings.hideClaudeUpdateBanner !== false}
             onExitSession={() => setSideMode('list')}
             git={gitShown}
+            gitPatch={patchShown}
             changesView={changesView}
             onChangesMeasure={(r) => { changesMeasureRef.current = r; }}
             proc={procScan && sideSelected ? {
