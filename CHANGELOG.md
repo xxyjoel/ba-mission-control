@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.3.0] — 2026-12-11
+
 ### Added
 - Side panel layout (Settings → LAYOUT → Layout: `side`). Cards sit in a
   column on the left; the selected session's own claude screen fills the
