@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.4.0] — 2026-12-13
+
 ### Added
 - mc scores each session's health itself, from that session's own
   transcript: stuck loops, failed tools, token efficiency and how the
