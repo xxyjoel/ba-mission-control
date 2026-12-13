@@ -23,16 +23,20 @@ The main `useInput` handler in `tui/App.jsx`. It returns early while a modal
 (including Zoom) is open, so none of these fire there. Line numbers are left
 out on purpose: they went stale after every change (0467).
 
+Settings, New Session, `:repos` and the shell open as pop-ups centered on the
+window, with the cards still drawn behind them. The cards take no keys while
+a pop-up is open.
+
 | Key | Action |
 |---|---|
 | `?` | Open Help |
-| `,` / `Esc` | Open Settings |
+| `,` / `Esc` | Open Settings (pop-up) |
 | `b` / `B` | Open Broadcast |
 | `d` / `D` | Open Dashboard |
 | `q` / `Q` | Open QuitConfirm. Inside it `q` saves and quits (so `q` `q` saves; `s`, `y` and `Enter` also save, unlisted), `d` quits without saving, `n` / `Esc` cancel |
 | `Ctrl+C` | Quit and save (same as `q` `q`) |
-| `n` / `Ctrl+N` | Open NewSession. Uppercase `N` is not bound |
-| `!` | Open the shell overlay |
+| `n` / `Ctrl+N` | Open NewSession (pop-up; `Ctrl+B` inside it opens the folder browser). Uppercase `N` is not bound |
+| `!` | Open the shell (pop-up, about 80% of the window each way; `Ctrl+Q` closes it) |
 | `Shift+L` | Fleet log: all ↔ narrative |
 | `/` | Enter filter mode (press again to clear) |
 | `:` | Enter command bar |
@@ -64,15 +68,41 @@ listed here keep their fleet-view meaning.
 In session mode the fleet handler returns at once: only zoom's own keys
 (`Ctrl+Q`, `Ctrl+F`) are kept, as in section 3.
 
-Read mode (`↵` on the changes tab) shows one file's edits at a time. Only
-these keys work; every other key is ignored, so `Esc` does not open
-settings and `q` does not quit. `Ctrl+C` still quits.
+Read mode is `↵` on the changes tab. Only the keys below work; every other
+key is ignored, so `Esc` does not open settings and `q` does not quit.
+`Ctrl+C` still quits. Letter keys in brackets work when vim keys are on.
+
+When the session's folder has uncommitted files, the tab shows git's file
+list. A pane at least 80 cells wide shows the selected file's diff beside the
+list. Read mode then has two levels.
+
+The file list:
 
 | Key | Action |
 |---|---|
-| `↑` `↓` (or `k` `j`) | Scroll one line |
+| `↑` `↓` (`k` `j`) | Pick the previous / next file |
+| `PgUp` / `PgDn` (or `Space`) | Move the pick by one page |
+| `↵` or `→` (`l`) | Open the picked file's whole diff |
+| `Esc` / `Ctrl+Q` | Back to list mode (the cards) |
+
+An open file:
+
+| Key | Action |
+|---|---|
+| `↑` `↓` (`k` `j`) | Scroll one line |
 | `PgUp` / `PgDn` (or `Space`) | Scroll one page |
-| `←` `→` (or `h` `l`) | Previous / next changed file |
+| `←` `→` (`h` `l`) | Previous / next file |
+| `Esc` | Back to the file list |
+| `Ctrl+Q` | Back to list mode (the cards) |
+
+With nothing uncommitted, or when git cannot read the folder, the tab shows
+the session's own recent edits, one file at a time:
+
+| Key | Action |
+|---|---|
+| `↑` `↓` (`k` `j`) | Scroll one line |
+| `PgUp` / `PgDn` (or `Space`) | Scroll one page |
+| `←` `→` (`h` `l`) | Previous / next changed file |
 | `Esc` / `Ctrl+Q` | Back to list mode |
 
 ## 2. Command bar (`:` or `/` active)
