@@ -23,7 +23,11 @@
 // `unpatched` is Python's composite on the raw file, without the lift: what
 // unmodified Python reports for these records. LONG came from the same run over
 // longSession() written out as JSONL, at every 53rd record. The literals were
-// printed by a script from Python's JSON output, not typed.
+// printed by a script from Python's JSON output, not typed. The scripts are in
+// scripts/health-parity/: gen-fixtures.mjs <outdir> writes the fixtures;
+// SB_ENGINE=<session-benchmarking>/core/session_health.py py-expected.py
+// tests/fixtures/sessionHealth > py-expected.json scores them; emit-literals.py
+// prints the literals.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
