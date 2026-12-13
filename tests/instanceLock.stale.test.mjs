@@ -13,7 +13,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -48,9 +48,13 @@ test('lockHolderIsLive: live pid + sane stamp = live; recycled pid = stale', () 
     lockHolderIsLive({ pid: process.pid, startedAt: now }, { startMsOf: () => null }),
     true,
   );
-  // Dead pid is never a holder regardless of stamp.
-  const dead = execFileSync('sh', ['-c', 'true & echo $!']).toString().trim();
-  assert.equal(lockHolderIsLive({ pid: Number(dead), startedAt: now }), false);
+  // Dead pid is never a holder regardless of stamp. spawnSync returns after
+  // node has reaped the child, so the pid is gone. (A background `true` from
+  // `sh -c 'true & echo $!'` could still be running or unreaped when checked,
+  // which once failed this test in the release run.)
+  const dead = spawnSync('true').pid;
+  assert.ok(dead > 0, 'got a pid');
+  assert.equal(lockHolderIsLive({ pid: dead, startedAt: now }), false);
 });
 
 test('acquire: a stale (recycled-pid) lock is replaced, not honoured', async (t) => {

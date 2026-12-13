@@ -15,6 +15,9 @@ after(() => killShellSession());
 
 const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms));
 const strip = (s) => (s || '').replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '');
+// The header's first row with its clock masked: the minute can turn between
+// two frames, which once failed this test in the release run.
+const headRow = (frame) => frame.split('\n')[0].replace(/\d{1,2}:\d{2}(?::\d{2})?/g, '##:##');
 
 class FakeFleet extends EventEmitter {
   constructor() {
@@ -67,7 +70,7 @@ test('App: ! opens the shell as a centered pop-up over the grid; Ctrl+Q closes i
   // test's folder is a long temp path, which used to wrap onto it).
   assert.equal([...lines[head + 1]].slice(left + 1, left + w - 1).join('').trim(), '', 'nothing wraps under the title');
   // ink-testing-library: 100 columns; App's default is 50 rows.
-  assert.equal(lines[0], grid.split('\n')[0], 'the header behind it is untouched');
+  assert.equal(headRow(f), headRow(grid), 'the header behind it is untouched');
   assert.ok(top > 0 && bottom < lines.length - 1, 'rows of the main view above and below it');
   assert.ok(left > 0 && left + w < 100, 'columns of the main view left and right of it');
   assert.ok(Math.abs(left - (100 - w) / 2) <= 0.5, `centered left to right (left ${left}, width ${w})`);

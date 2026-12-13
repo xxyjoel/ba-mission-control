@@ -21,6 +21,9 @@ import App from '../tui/App.jsx';
 
 const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 const strip = (s) => (s || '').replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '');
+// The header's first row with its clock masked: the minute can turn between
+// two frames.
+const headRow = (frame) => frame.split('\n')[0].replace(/\d{1,2}:\d{2}(?::\d{2})?/g, '##:##');
 const theme = Object.values(THEMES)[0];
 
 function screen(cols, rows, popup) {
@@ -141,7 +144,7 @@ test('App: Esc opens Settings in front of the grid; keys stay in Settings; Esc c
   assert.match(open, /⚙ SETTINGS/, 'Settings shows');
   // The grid is still drawn around the pop-up: the header's first row is
   // above it, untouched.
-  assert.equal(open.split('\n')[0], grid.split('\n')[0], 'the main view stays behind the pop-up');
+  assert.equal(headRow(open), headRow(grid), 'the main view stays behind the pop-up');
   const lines = open.split('\n');
   const top = lines.findIndex((l) => l.includes('┏'));
   const bottom = lines.findIndex((l) => l.includes('┗'));
@@ -154,7 +157,7 @@ test('App: Esc opens Settings in front of the grid; keys stay in Settings; Esc c
   // Every other modal replaces the whole screen, so Settings still showing
   // means none of them opened.
   assert.match(still, /⚙ SETTINGS/, 'still Settings: no other modal opened');
-  assert.equal(still.split('\n')[0], grid.split('\n')[0], 'the main view is still behind it');
+  assert.equal(headRow(still), headRow(grid), 'the main view is still behind it');
   assert.deepEqual(fleet.sends, [], 'nothing reached a session');
 
   r.stdin.write('\x1b'); await tick(60);
@@ -202,7 +205,7 @@ function popupBox(frame, title) {
 }
 function assertCenteredOverGrid(frame, grid, title, cols = 100) {
   const b = popupBox(frame, title);
-  assert.equal(b.lines[0], grid.split('\n')[0], `${title}: the header behind it is untouched`);
+  assert.equal(headRow(frame), headRow(grid), `${title}: the header behind it is untouched`);
   assert.ok(b.top > 0 && b.bottom < b.lines.length - 1, `${title}: rows of the main view above and below it`);
   const w = b.right - b.left + 1;
   assert.ok(Math.abs(b.left - (cols - w) / 2) <= 0.5, `${title}: centered left to right (left ${b.left}, width ${w})`);
