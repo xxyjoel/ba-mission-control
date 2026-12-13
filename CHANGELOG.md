@@ -6,6 +6,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- mc scores each session's health itself, from that session's own
+  transcript: stuck loops, failed tools, token efficiency and how the
+  prompts are going, as one 0–100 score with a verdict. It shows as
+  `●78↑` on the grid card, the side card and the zoom stats line. Two
+  sessions in one folder now have their own scores, and nothing else needs
+  to be installed.
+
+### Changed
+- The side card's vitals row shows the session health dot where the MCP
+  chip (`mcp 3✓ 1✗`) was. The details tab still lists the MCP servers.
+- mc no longer reads the session-health plugin's
+  `.project-health/history.jsonl`. The plugin can keep running; mc ignores
+  its file.
+- The MCP setting no longer promises a chip on the cards.
+
+### Fixed
+- Zoom no longer throws when a health reading has no score.
+
 ## [1.3.0] — 2026-12-11
 
 ### Added

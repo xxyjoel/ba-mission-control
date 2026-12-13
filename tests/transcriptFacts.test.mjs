@@ -2,7 +2,7 @@
 // skills read from claude's transcript.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, statSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, statSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
@@ -11,6 +11,7 @@ import {
   editFromRecord, EDITS_MAX, EDIT_LINES_MAX, EDIT_RECORD_MAX, EDIT_SCAN_WINDOW,
 } from '../server/transcriptFacts.mjs';
 import { parseEvent } from '../server/jsonlConnector.mjs';
+import { emptyHealth, ingestHealth, scoreHealth } from '../server/sessionHealth.mjs';
 
 const turn = (ms) => ({ type: 'system', subtype: 'turn_duration', durationMs: ms, timestamp: '2026-12-08T10:00:00Z' });
 const delta = (extra) => ({ type: 'attachment', attachment: { type: 'deferred_tools_delta', addedNames: [], removedNames: [], ...extra } });
@@ -74,7 +75,7 @@ test('skill listings: initial replaces, later ones add; grouped by plugin', () =
 
 test('nothing read yet: the snapshot says unknown, not empty', () => {
   const snap = factsSnapshot(emptyFacts());
-  assert.deepEqual(snap, { workedMs: null, mcp: null, skills: null, edits: null, editsSkipped: 0 });
+  assert.deepEqual(snap, { workedMs: null, mcp: null, skills: null, edits: null, editsSkipped: 0, health: null });
 });
 
 test('the whole-file pass stops at the offset the forward tailer starts from', async () => {
@@ -226,4 +227,54 @@ test('parseEvent adds an edit as a side effect; the record reads the same', () =
   assert.equal(a.edits.length, 0);
   assert.equal(b.edits.length, 1);
   assert.equal(b.lastConnectorTs, a.lastConnectorTs);
+});
+
+// ── 0515: session health through the facts pass ──────────────────────────
+const fixture = (name) => readFileSync(new URL(`./fixtures/sessionHealth/${name}.jsonl`, import.meta.url), 'utf8');
+
+test('the whole-file pass scores the session; the forward tailer rescores at each turn end', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mc-facts-health-'));
+  const path = join(dir, 's.jsonl');
+  const text = fixture('thrashing');
+  writeFileSync(path, text);
+  const facts = await scanTranscriptFacts(path, statSync(path).size);
+  // The same records fed straight to the engine give the same score.
+  const acc = emptyHealth();
+  for (const l of text.split('\n')) { if (l.trim()) ingestHealth(acc, JSON.parse(l)); }
+  const want = scoreHealth(acc).score;
+  assert.equal(facts.healthReading.score, want);
+  assert.equal(facts.healthReading.arrow, '', 'no trend before a second score');
+  assert.match(facts.healthReading.verdict, /^[A-Z ]+ — /);
+
+  const agent = { tail: [], status: 'idle', todos: [] };
+  setFacts(agent, facts);
+  assert.equal(factsSnapshot(agent).health.score, want);
+  // A healthy stretch, then a turn end: rescored, with a trend arrow.
+  for (const l of fixture('healthy').split('\n')) { if (l.trim()) parseEvent(JSON.parse(l), agent); }
+  parseEvent(turn(1000), agent);
+  const h = factsSnapshot(agent).health;
+  assert.ok(Number.isFinite(h.score));
+  assert.ok(['↑', '↓', '·'].includes(h.arrow), `arrow after a second score: ${h.arrow}`);
+});
+
+test('no health reading before claude has answered once, and none for an empty file', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mc-facts-health-'));
+  const meta = join(dir, 'meta.jsonl');
+  writeFileSync(meta, fixture('meta-only'));
+  const f1 = await scanTranscriptFacts(meta, statSync(meta).size);
+  assert.equal(f1.healthReading, null, 'metadata alone is not a score');
+  const empty = join(dir, 'empty.jsonl');
+  writeFileSync(empty, '');
+  const f2 = await scanTranscriptFacts(empty, 0);
+  assert.equal(factsSnapshot(f2).health, null);
+});
+
+test('a broken record never stops the facts or the status (health is best-effort)', () => {
+  const agent = { tail: [], status: 'idle', todos: [] };
+  setFacts(agent, emptyFacts());
+  for (const ev of [{ type: 'user', message: null }, { type: 'assistant', message: { content: 'x', usage: 'bad' } }, { type: 'system' }]) {
+    parseEvent(ev, agent);
+  }
+  parseEvent(turn(5000), agent);
+  assert.equal(factsSnapshot(agent).workedMs, 5000, 'the turn still counted');
 });

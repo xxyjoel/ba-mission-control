@@ -1,0 +1,3 @@
+{"type":"permission-mode","permissionMode":"default","sessionId":"5e1a000a-0000-4000-8000-00000000000a"}
+{"type":"ai-title","aiTitle":"Demo session","sessionId":"5e1a000a-0000-4000-8000-00000000000a"}
+{"type":"queue-operation","operation":"enqueue","timestamp":"2026-03-02T09:00:00.000Z","content":"hello","sessionId":"5e1a000a-0000-4000-8000-00000000000a"}

@@ -28,7 +28,7 @@ import React from 'react';
 import { Box, Text } from 'ink';
 import { modelColor, resolveAgentModel } from './lib/models.js';
 import { barCells, sparkLine, fmtK, fmtMem, trunc, humanize, fmtDurShort, workedTimeMs, UNKNOWN, UNMEASURED, fmtMoneyMeasured, fmtKMeasured } from './lib/format.js';
-import { readProjectHealth, healthColor, healthScoreText } from './lib/projectHealth.js';
+import { healthColor, healthChipText } from './lib/healthView.js';
 import { triageVerdict, backgroundRowText } from './lib/cardVerdict.js';
 import { STATUS_GLYPH, statusColor, pendingApproval } from './lib/cardStatus.js';
 
@@ -118,10 +118,9 @@ export default function Card({ agent, focused, threshold, warnPct, borderStyle, 
   const overT = (agent.context || 0) >= threshold;
   const nearT = (agent.context || 0) >= threshold * ((warnPct || 85) / 100);
 
-  // Session Health (from the per-project benchmarking Stop hook). Cheap:
-  // readProjectHealth caches per cwd behind a TTL + mtime check. null until
-  // that project has logged its first scored turn.
-  const health      = readProjectHealth(agent.cwd);
+  // 0515: Session Health, scored by mc from this session's own transcript
+  // (server/sessionHealth.mjs). null until the session has a scored turn.
+  const health      = agent.health || null;
   const approval    = pendingApproval(agent);
   const sCol        = statusColor(agent.status, theme, !!approval);
   const statusWord  = approval ? 'APPROVE?'
@@ -432,7 +431,7 @@ export default function Card({ agent, focused, threshold, warnPct, borderStyle, 
     vitalsUsed += s.length;
     return s;
   };
-  const healthStr = health ? vitalsPart(true, `●${healthScoreText(health)}${health.arrow}  `) : '';
+  const healthStr = health ? vitalsPart(true, `${healthChipText(health)}  `) : '';
   const msgsStr   = vitalsPart(innerW >= 30, `  ${agent.messageCount || 0}✉`);
   const uptimeStr = vitalsPart(innerW >= 40, `  ⧗${uptime}`);
 
@@ -585,7 +584,7 @@ export default function Card({ agent, focused, threshold, warnPct, borderStyle, 
           // glyph. Numeric score + fixed-set arrow only; the untrusted verdict
           // STRING is no longer rendered anywhere on the card, so its escape
           // surface is gone entirely (supersedes the 0181 humanize path).
-          // 0409: healthScoreText prints `?` for a reading whose composite was
+          // 0409: healthChipText prints `?` for a reading whose composite was
           // unusable — `score.toFixed(0)` on the old `|| 0` rendered `●0`, the
           // worst possible health, for a score that was never measured. The
           // arrow is '' until there are two readings to take a delta between.

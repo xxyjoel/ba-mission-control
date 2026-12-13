@@ -31,7 +31,7 @@ export const SIDE_MIN_COLS = 115;
 export const SIDE_MIN_ROWS = 24;
 
 // The card column, border included. A card's third row
-// ("ctx ██▌····· 31% ⧗6h12m ⇄:5173 mcp 3✓ 1✗") needs 42 inner cells.
+// ("ctx ██▌····· 31% ⧗6h12m ●78↑ ⇄:5173") fits in 42 inner cells.
 export const SIDE_LIST_W = 46;
 export const SIDE_GAP = 1;
 // One compact card: 3 content rows + 2 border rows.

@@ -53,11 +53,11 @@ export const PLUGINS = [
   // ─── Layer 3 — external knowledge (codebase / docs / chat) ───
   {
     key: 'plugin_mcpAware',
-    label: 'MCP server inventory · :mcp · chip on cards',
+    label: 'MCP server inventory · :mcp',
     layer: 3,
     default: true,
-    desc: 'List MCP servers attached to focused session; surface a chip on Card',
-    help: 'mc reads ~/.claude/.mcp.json + per-project .mcp.json to list which MCP servers claude has attached (cocoindex, github, etc.). :mcp toasts the list for the focused session; an "MCP·N" chip appears on the Card so you know retrieval is wired.',
+    desc: 'List MCP servers attached to the focused session',
+    help: 'mc reads ~/.claude/.mcp.json + per-project .mcp.json to list which MCP servers claude has attached (cocoindex, github, etc.). :mcp toasts the list for the focused session. The side panel\'s details tab shows each server\'s state from the transcript.',
   },
   {
     key: 'plugin_recallSlash',

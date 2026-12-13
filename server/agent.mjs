@@ -951,6 +951,7 @@ export class Agent extends EventEmitter {
       skills: null,
       edits: null,          // 0505: never read on this path: unknown, not "no edits"
       editsSkipped: 0,
+      health: null,         // 0515: scored from the transcript, PtyAgent only
       turnStartTs: null,
       claudeVersion: this.claudeVersion || null, // 0333 parity
       stateSince: this.stateSince,

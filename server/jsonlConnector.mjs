@@ -22,7 +22,7 @@ import { detectPrompt, promptFromToolUse } from './detectPrompt.mjs';
 import { updateSpark } from './spark.mjs';
 import { knownClaudeMode } from './permissionModes.mjs';
 import { noteBashUse, trackJobStart, trackJobEnds, trackJobStop, trackAgentLaunch, trackAgentEnds } from './bgShellJobs.mjs';
-import { applyFact } from './transcriptFacts.mjs';
+import { applyFact, noteHealth } from './transcriptFacts.mjs';
 // Ring size + text ceilings are derived from SETTINGS_SCHEMA's `fleetLogLines`
 // max, so the log can always be supplied with as many lines as it may be set to
 // (see the FLEET-LOG SUPPLY BUDGET block in tui/lib/settings.js). This used to
@@ -253,6 +253,9 @@ function lookupByCliModel(cliModel) {
 // behavior-preserving.
 export function parseEvent(ev, agent) {
   if (!ev || typeof ev !== 'object' || !ev.type) return false;
+  // 0515: every record goes to the session-health accumulator first. A side
+  // effect only, and it never throws (noteHealth catches).
+  noteHealth(agent, ev);
 
   // Noise we intentionally drop: ai-title, last-prompt, attachment,
   // file-history-snapshot, queue-operation, agent-name, and anything unknown.

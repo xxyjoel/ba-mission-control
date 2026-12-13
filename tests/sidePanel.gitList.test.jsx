@@ -54,13 +54,14 @@ writeFileSync(join(REPO, 'beta notes.txt'), 'new one\nnew two\n');
 utimesSync(join(REPO, 'beta notes.txt'), 1_900_000_000, 1_900_000_000);
 unlinkSync(join(REPO, 'gone.txt'));
 
-async function boot(cols, rows) {
+async function boot(cols, rows, prep = () => {}) {
   const fleet = new FakeFleet([2, 3]);
   const [a2, a3] = [fleet.agentBySlot(2), fleet.agentBySlot(3)];
   a2.cwd = REPO;
   a2.edits = [];
   a3.cwd = '/nonexistent-mc-0514/beta';
   a3.edits = [];
+  prep(a2, a3);
   const stdout = new Stdout(cols, rows), stdin = new Stdin(), stderr = new Stderr();
   const inst = render(React.createElement(App, { fleet, auth: AUTH }),
     { stdout, stdin, stderr, debug: true, exitOnCtrlC: false, patchConsole: false });
@@ -164,3 +165,19 @@ for (const [cols, rows] of [[115, 24], [180, 24], [200, 50]]) {
     } finally { await app.done(); }
   });
 }
+
+// 0515: the side cards show each session's own health where the MCP chip was.
+test('side cards: each session shows its own health dot, and no MCP chip', async () => {
+  const mcp = [{ name: 'docs', state: 'connected', tools: 3 }, { name: 'gh', state: 'failed', tools: 0 }];
+  const ui = await boot(150, 40, (a2, a3) => {
+    a2.health = { score: 82.4, verdict: 'HEALTHY — converging, debt under control', verdictWord: 'HEALTHY', arrow: '↑' };
+    a3.health = { score: 41, verdict: 'AT RISK — multiple weak dimensions, review before continuing', verdictWord: 'AT RISK', arrow: '↓' };
+    a2.mcp = mcp; a3.mcp = mcp;
+  });
+  try {
+    const cards = ui.frame().split('\n').map((l) => l.slice(0, 46)).join('\n');
+    assert.match(cards, /●82↑/, 'slot 2 health');
+    assert.match(cards, /●41↓/, 'slot 3 health');
+    assert.doesNotMatch(cards, /mcp \d+✓/, 'the MCP chip is gone from the cards');
+  } finally { await ui.done(); }
+});

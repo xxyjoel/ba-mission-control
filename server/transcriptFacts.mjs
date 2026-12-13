@@ -10,6 +10,9 @@
 //             removed (mcp__<server>__<tool>), plus the servers that failed,
 //             need sign-in, or are still starting.
 //   skills    the skill names claude listed to the model (`skill_listing`).
+//   health    0515: the session's health score, from server/sessionHealth.mjs.
+//             Every record goes into a small accumulator; the score is taken
+//             after the whole-file pass and again at each turn end.
 //   edits     0505: the session's recent code edits, from the result of each
 //             Edit or Write call (`toolUseResult.structuredPatch`: hunks with
 //             oldStart, newStart and lines marked -, + or unchanged). Only the
@@ -44,11 +47,16 @@
 
 import { open } from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
+import { emptyHealth, ingestHealth, scoreHealth, healthVerdict } from './sessionHealth.mjs';
 
 // Lines worth parsing during the whole-file pass. A false positive (the word
 // inside a user message) is harmless — the record type is checked after parse.
 export const FACT_MARKER = /"(?:turn_duration|deferred_tools_delta|skill_listing|compact_boundary|structuredPatch)"/;
 const EDIT_MARKER = '"structuredPatch"';
+// 0515: records the health probes read. claude writes compact JSON, so the
+// type field has no spaces. `Compact` keeps the other records the compaction
+// probe counts (PreCompact / PostCompact / isCompactSummary in any record).
+const HEALTH_MARKER = /"type":"(?:user|assistant|system)"|Compact/;
 
 const SCAN_CHUNK = 1 << 20;   // 1 MiB reads
 const MAX_NAMES = 4000;       // bound the sets against a runaway transcript
@@ -77,6 +85,8 @@ export function emptyFacts() {
     workedKnown: false,      // true once the tailer has read the whole file
     edits: [],               // 0505: newest last, at most EDITS_MAX
     editsSkipped: 0,         // 0505: edit records too large to read
+    healthAcc: emptyHealth(),  // 0515: what the health probes need, bounded
+    healthReading: null,     // 0515: the last score, or null before one
   };
 }
 
@@ -95,6 +105,8 @@ export function setFacts(agent, facts, { known = true } = {}) {
   agent.factsKnown = facts.factsKnown;
   agent.edits = facts.edits;
   agent.editsSkipped = facts.editsSkipped;
+  agent.healthAcc = facts.healthAcc;
+  agent.healthReading = facts.healthReading;
 }
 
 export function resetFacts(agent, { known = true } = {}) { setFacts(agent, emptyFacts(), { known }); }
@@ -110,6 +122,54 @@ function ensure(agent) {
   if (!Number.isFinite(agent.workedMs)) agent.workedMs = 0;
   if (!Array.isArray(agent.edits)) agent.edits = [];
   if (!Number.isFinite(agent.editsSkipped)) agent.editsSkipped = 0;
+  if (!agent.healthAcc || typeof agent.healthAcc !== 'object') agent.healthAcc = emptyHealth();
+  if (agent.healthReading === undefined) agent.healthReading = null;
+}
+
+// ── 0515: session health ───────────────────────────────────────────────
+// The score is taken at each turn end (claude's turn_duration record), as the
+// session-benchmarking Stop hook does, and once after the whole-file pass.
+// The trend compares with the previous score of THIS session in this run of
+// mc: the first score after mc starts has no arrow and no trend verdict.
+export function isTurnEnd(ev) {
+  return ev?.type === 'system' && ev.subtype === 'turn_duration';
+}
+
+// rescoreHealth — score the holder's accumulator and store the reading.
+// A transcript with nothing scorable keeps the reading null (no chip), never 0.
+// No reading before claude's first answer: a transcript of metadata alone
+// would score 100 off the compaction probe.
+export function rescoreHealth(holder) {
+  let r = null;
+  try { r = scoreHealth(holder.healthAcc); } catch { r = null; }
+  if (!r || !Number.isFinite(r.score) || !(r.turns > 0)) { holder.healthReading = null; return null; }
+  const prev = holder.healthReading && Number.isFinite(holder.healthReading.score) ? holder.healthReading.score : null;
+  const verdict = healthVerdict(r.score, prev);
+  let arrow = '';
+  if (prev != null) {
+    const d = r.score - prev;
+    arrow = d > 0.5 ? '↑' : d < -0.5 ? '↓' : '·';
+  }
+  holder.healthReading = {
+    score: r.score,
+    verdict,
+    verdictWord: String(verdict).split('—')[0].trim() || '?',
+    arrow,
+    axes: r.axes || null,
+    turns: Number.isFinite(r.turns) ? r.turns : null,
+  };
+  return holder.healthReading;
+}
+
+// noteHealth — one record from the forward tailer. Never throws: a health
+// error must not stop the status, cost or facts that share the tailer.
+export function noteHealth(agent, ev) {
+  if (!agent || !ev || typeof ev !== 'object') return;
+  try {
+    ensure(agent);
+    ingestHealth(agent.healthAcc, ev);
+    if (isTurnEnd(ev)) rescoreHealth(agent);
+  } catch { /* scoring is best-effort */ }
 }
 
 const int = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.trunc(Number(v))) : 0);
@@ -298,6 +358,8 @@ export function factsSnapshot(agent) {
     // until the whole-file pass has run: not read yet, never "no edits".
     edits: agent?.workedKnown ? (Array.isArray(agent.edits) ? agent.edits : []) : null,
     editsSkipped: agent?.editsSkipped || 0,
+    // 0515: { score, verdict, verdictWord, arrow, axes, turns } or null.
+    health: agent?.healthReading || null,
   };
 }
 
@@ -325,18 +387,23 @@ export async function scanTranscriptFacts(path, endOffset) {
       while ((nl = rest.indexOf('\n', start)) >= 0) {
         const line = rest.slice(start, nl);
         start = nl + 1;
-        if (!FACT_MARKER.test(line)) continue;
-        if (line.includes(EDIT_MARKER)) {
+        let fact = FACT_MARKER.test(line);
+        if (fact && line.includes(EDIT_MARKER)) {
           // 0505: edits only near the end; never parse an oversized record.
-          if (pos < endOffset - EDIT_SCAN_WINDOW) continue;
-          if (line.length > EDIT_RECORD_MAX) { facts.editsSkipped++; continue; }
+          if (pos < endOffset - EDIT_SCAN_WINDOW) fact = false;
+          else if (line.length > EDIT_RECORD_MAX) { facts.editsSkipped++; fact = false; }
         }
+        // 0515: the health probes read user, assistant and system records.
+        const health = HEALTH_MARKER.test(line);
+        if (!fact && !health) continue;
         let ev;
         try { ev = JSON.parse(line); } catch { continue; }
-        applyFact(facts, ev);
+        if (fact) applyFact(facts, ev);
+        if (health) { try { ingestHealth(facts.healthAcc, ev); } catch { /* best-effort */ } }
       }
       rest = rest.slice(start);
     }
+    rescoreHealth(facts);
     return facts;
   } catch {
     return null;

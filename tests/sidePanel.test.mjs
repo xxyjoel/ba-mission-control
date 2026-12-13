@@ -18,7 +18,7 @@ import {
   sidePowerOn,
 } from '../tui/lib/sideLayout.js';
 import { zoomBodyDims } from '../tui/lib/zoomGeometry.js';
-import { sideCardModel, portsText, mcpCounts } from '../tui/side/sideCard.js';
+import { sideCardModel, portsText } from '../tui/side/sideCard.js';
 import { detailsLines, orphanConfirmParts, ORPHAN_CONFIRM_MAX } from '../tui/side/detailsLines.js';
 import { PtyAgent } from '../server/ptyAgent.mjs';
 
@@ -110,6 +110,8 @@ const NASTY = [
   { ...BASE, name: 'evil\x1b]52;c;ZXZpbA==\x07\x1b[31mred\nline', status: 'waiting' },
   { ...BASE, model: 'mystery-model', context: null, workedMs: null },
   { ...BASE, workedMs: 400 * 86_400_000, mcp: Array.from({ length: 30 }, (_, i) => ({ name: `s${i}`, state: i % 3 ? 'connected' : 'failed', tools: 9 })) },
+  { ...BASE, health: { score: 100, verdict: 'HEALTHY — x', verdictWord: 'HEALTHY', arrow: '↑' } },
+  { ...BASE, health: { score: null, verdict: '', verdictWord: '?', arrow: '' } },
   { ...BASE, status: 'error', context: 900_000 },
 ];
 const PORTS = [[], [{ pid: 1, port: 5173 }], Array.from({ length: 40 }, (_, i) => ({ pid: i, port: 40000 + i }))];
@@ -129,16 +131,33 @@ test('every compact-card row fits its inner width, whatever the input', () => {
   }
 });
 
-test('the card shows worked time, ports and MCP counts', () => {
-  const m = sideCardModel({ ...BASE, mcp: [{ name: 'a', state: 'connected', tools: 3 }, { name: 'b', state: 'auth', tools: 0 }] },
+test('the card shows worked time, session health and ports; MCP stays in the details tab', () => {
+  const health = { score: 78.4, verdict: 'STABLE — holding steady', verdictWord: 'STABLE', arrow: '↑' };
+  const m = sideCardModel({ ...BASE, health, mcp: [{ name: 'a', state: 'connected', tools: 3 }, { name: 'b', state: 'auth', tools: 0 }] },
     { ports: [{ pid: 1, port: 5173 }, { pid: 2, port: 3000 }], now: 0 });
   const v = textOf(m.vitals);
-  assert.match(v, /⧗6h12m/);
-  assert.match(v, /⇄:3000\+1/);
-  assert.match(v, /mcp 1✓ 1✗/);
+  assert.match(v, /⧗6h12m ●78↑ ⇄:3000\+1/);
+  assert.equal(m.vitals.find((p) => p.text.includes('●')).tone, 'cyan', 'STABLE is cyan');
+  assert.doesNotMatch(v, /mcp/, 'the MCP chip is gone from the card');
   assert.equal(portsText([]), '');
-  assert.equal(mcpCounts(null), null);
-  assert.equal(mcpCounts([]), null);
+});
+
+test('the health chip: none before a scored turn, ? for an unmeasured score, never 0', () => {
+  assert.doesNotMatch(textOf(sideCardModel({ ...BASE, health: null }, { now: 0 }).vitals), /●/);
+  const v = textOf(sideCardModel({ ...BASE, health: { score: null, verdict: '', verdictWord: '?', arrow: '' } }, { now: 0 }).vitals);
+  assert.match(v, /●\?/);
+  assert.doesNotMatch(v, /●0/);
+});
+
+test('a narrow card drops ports before health, and both before the bar gets under 4 cells', () => {
+  const health = { score: 64, verdict: 'AT RISK — multiple weak dimensions', verdictWord: 'AT RISK', arrow: '↓' };
+  const ports = [{ pid: 1, port: 5173 }];
+  const wide = textOf(sideCardModel({ ...BASE, health }, { innerW: 42, ports, now: 0 }).vitals);
+  assert.match(wide, /●64↓ ⇄:5173/);
+  const mid = sideCardModel({ ...BASE, health }, { innerW: 26, ports, now: 0 });
+  assert.match(textOf(mid.vitals), /●64↓/);
+  assert.doesNotMatch(textOf(mid.vitals), /⇄/);
+  assert.equal(mid.vitals.find((p) => p.text.includes('●')).tone, 'red', 'AT RISK is red');
 });
 
 test('details: placeholders before the first scan and before the transcript is read', () => {
