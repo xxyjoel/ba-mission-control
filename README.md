@@ -424,16 +424,14 @@ toast.
   is still `working`.
 - `ctx high` / `ctx full` — derived from `agent.context` vs the
   warn-band / threshold settings, not from `status`.
-- **Session Health dot** — when the optional
-  [Session Health Benchmark](https://github.com/) Stop hook is installed, mc
-  reads each project's `.project-health/history.jsonl` and shows a small
-  `●<score><trend>` dot at the left of the card's vitals row (colored by
-  verdict: green HEALTHY / cyan STABLE / yellow / red), plus a `health` segment
-  on the zoom stats line. The dot is simply omitted until the project has logged
-  a scored turn; mc only *reads* the score, it doesn't compute it
-  (`tui/lib/projectHealth.js`). The untrusted verdict *string* is no longer
-  rendered on the card at all — only the numeric score — so it carries no
-  terminal-escape surface (zoom still shows the verdict word, `humanize()`d).
+- **Session health dot** — `●<score><trend>`, 0 to 100, on every card's
+  vitals row and in a `health` segment on the zoom stats line. mc scores
+  each session itself, from that session's own transcript, so two sessions
+  in one folder have their own scores. Nothing else needs to be installed.
+  See *Session health* below for what it measures. The dot's color follows
+  the verdict: green HEALTHY or IMPROVING, cyan STABLE, yellow REGRESSING,
+  red AT RISK. The dot is omitted until the session has a scored turn, and an
+  unmeasured score shows `●?`, never `●0`.
 
 **Status accuracy — claude's own state first.** claude writes its state to
 `~/.claude/sessions/<pid>.json` each time it changes: `busy`, `shell`, `idle`
@@ -493,6 +491,44 @@ typed into the dialog.
 **Session summaries** (`/compact`, `/compact-restart`) are manual,
 user-invoked actions — they're not bound to a state transition. There is
 no automatic stage-bound summary today.
+
+### Session health
+
+mc scores every session from 0 to 100 from that session's own transcript.
+It reads every record once when it attaches, then each new one as claude
+writes it, and takes a new score at the end of each turn
+(`server/sessionHealth.mjs`). Nothing else needs to be installed.
+
+The score is a weighted mean of four parts. A part with nothing to measure
+yet is left out:
+
+| Part | Weight | What pulls it down |
+|---|---|---|
+| stuck | 2.5 | the same file edited again and again, the same error repeated, edit → test → edit cycles, the same command re-run, a test file edited right after a failing test, an edit undone in the same turn, edits never run or tested, a narrowing tool mix |
+| efficiency | 0.6 | many tokens per turn, few cache hits, frequent compactions, answers cut off at the token limit |
+| execution | 0.6 | failed tool calls, many iterations per turn |
+| prompts | 1.5 | prompts that restate the previous one with correction words ("no", "still", "again"), and the share of prompts with correction words |
+
+The verdict follows the score and its change since the last turn:
+HEALTHY (80 or more, not falling), IMPROVING (up 8 or more), STABLE (65 or
+more), REGRESSING (down 8 or more) and AT RISK (below 65). The arrow compares
+with the previous turn's score; the first score after mc starts has none.
+
+The scoring is a port of the session-benchmarking engine's session scoring,
+checked number for number against it on synthetic transcripts. It differs in
+three ways:
+
+- It reads prompts and tool results where claude writes them
+  (`message.content`). The engine reads a field real transcripts don't have,
+  so it never counts failed tools, repeated errors or prompts.
+- Past 10 prompts, the penalty for restated prompts follows their share of
+  the session. The engine takes 10 points for each, so a long session drops
+  to 0 on that part.
+- It reads no files and runs no git commands, so it never says DRIFTING (that
+  verdict needs the engine's repository checks).
+
+If the session-health plugin also runs, its own score and mc's can differ.
+mc does not read the plugin's `.project-health/` files.
 
 ## Hotkeys
 
@@ -562,9 +598,13 @@ selected session's own claude screen fills the middle. From 180 columns, a
 │┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│ │ [1] api-server  OPUS 5.5  ⎇ main  ctx 96k …  │
 │┃ [1] api-server         ○ IDLE ┃│ │ claude's own screen, live                    │
 │┃ ▸ your turn →                  ┃│ │                                              │
-│┃ ctx ██▌····· 31% ⧗6h12m ⇄:5173 ┃│ │                                              │
+│┃ ctx ██▌····· 31% ⧗6h12m ●78↑   ┃│ │                                              │
 ```
 
+- **Each card** has three rows: the slot, name and status; the next step;
+  and the vitals — the context bar, worked time `⧗`, the session health dot
+  `●78↑` and the first listening port `⇄:5173`. A narrow card drops the port
+  first, then the health dot. The MCP servers are in the details tab.
 - **List mode** (the start): `↑` `↓` (or `j` `k`) move the selection, and
   the right pane follows it as a live view. It takes no keys, and it never
   starts a stopped claude. `[` / `]` page the cards.
@@ -977,6 +1017,7 @@ tui/
     gridLayout.js     Card grid geometry and paging
     sideLayout.js     Side layout geometry: column widths, claude's size, the blank last column
     headerModel.js    What the one-row header shows at a given width
+    healthView.js     How a session's health reading is drawn: the ●78↑ chip, its color, `?` for unknown
     TextField.jsx     Minimal single-line input (Ink has none built-in)
 server/
   fleet.mjs           Slot manager (10 by default, up to 64) + pub-sub (EventEmitter)
@@ -994,7 +1035,8 @@ server/
   fixtures/           JSONL fixtures replayed by MockAgent
   git.mjs             branch / dirty / ahead-behind via `git`
   gitChanges.mjs      The changes tab's git data: uncommitted files, lines, one file's diff (async, time-limited)
-  transcriptFacts.mjs Facts read from claude's transcript: worked time, MCP, skills, code edits
+  transcriptFacts.mjs Facts read from claude's transcript: worked time, MCP, skills, code edits, health
+  sessionHealth.mjs   Session health score from one transcript (port of session-benchmarking's session scoring)
   procTree.mjs        Processes and listening ports under each claude (ps + lsof, side layout only)
   macPower.mjs        mc's own power reading for the power column (ioreg battery gauge, CPU)
   wattchdog.mjs       Reads Wattchdog's snapshot for the power column (used while fresh)

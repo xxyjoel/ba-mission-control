@@ -97,7 +97,7 @@ test('toJSON key set and order is pinned', (t) => {
     'tokensCacheRead', 'tokensOut', 'costSession', 'costWeek', 'spark',
     'procCpu', 'procMemKb', 'lastTokRate', 'activity', 'cwd', 'sessionId',
     'permissionMode', 'workingStartTs', 'spawnedAt', 'sessionStartedAt',
-    'workedMs', 'mcp', 'skills', 'edits', 'editsSkipped', 'turnStartTs', // 0497/0498, 0505
+    'workedMs', 'mcp', 'skills', 'edits', 'editsSkipped', 'health', 'turnStartTs', // 0497/0498, 0505, 0515
     'claudeVersion', 'stateSince', 'turnCount', 'messageCount', 'lastEventTs',
     // 0483: shellJobs added on purpose — background shell jobs, after the
     // background-agent fields.

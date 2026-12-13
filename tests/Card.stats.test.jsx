@@ -6,9 +6,6 @@
 import React from 'react';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { render } from 'ink-testing-library';
 import Card from '../tui/Card.jsx';
 import { THEMES } from '../tui/lib/themes.js';
@@ -82,30 +79,27 @@ test('card stats: vitals show turn count and message count', () => {
   assert.match(frame, /340/, 'message count chip');
 });
 
-test('card stats: no health dot when project has no benchmark data', () => {
-  // /tmp/no-health-here has no .project-health → readProjectHealth returns null,
-  // so the vitals row simply omits the ●score dot (no placeholder text now).
-  const frame = frameOf(makeAgent());
+test('card stats: no health dot before the session has a scored turn', () => {
+  // 0515: mc scores health itself; agent.health is null until the first
+  // scored turn, and the vitals row simply omits the ●score dot.
+  const frame = frameOf(makeAgent({ health: null }));
   assert.doesNotMatch(frame, /●\d+[↑↓·→]/, 'no health score dot rendered');
   assert.match(frame, /⟳/, 'vitals row still renders');
 });
 
-test('card stats: untrusted health verdict text never reaches the TTY (score dot only)', () => {
-  // The verdict STRING in .project-health/history.jsonl is untrusted. Post-0256
-  // the card renders health as a numeric ●score dot only — the verdict word is
-  // not rendered anywhere, so an escape payload in it cannot reach the terminal.
-  const dir = mkdtempSync(join(tmpdir(), 'mc-health-'));
-  try {
-    mkdirSync(join(dir, '.project-health'));
-    writeFileSync(
-      join(dir, '.project-health', 'history.jsonl'),
-      JSON.stringify({ composite: 77, verdict: '\x1b[31mHEALTHY\x1b[0m — converging', timestamp: 1 }) + '\n',
-    );
-    const frame = frameOf(makeAgent({ cwd: dir }));
-    assert.doesNotMatch(frame, /\x1b\[31m/, 'raw CSI escape must not reach the frame');
-    assert.doesNotMatch(frame, /HEALTHY/, 'the verdict word is no longer rendered on the card');
-    assert.match(frame, /77/, 'the numeric health score dot renders');
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+test('card stats: the health dot shows the session score; the verdict text is not drawn', () => {
+  // The card renders health as a numeric ●score dot only. Even a hostile
+  // verdict string on the reading cannot reach the terminal.
+  const health = { score: 77, verdict: '\x1b[31mHEALTHY\x1b[0m — converging', verdictWord: '\x1b[31mHEALTHY', arrow: '↑' };
+  const frame = frameOf(makeAgent({ health }));
+  assert.doesNotMatch(frame, /\x1b\[31m/, 'raw CSI escape must not reach the frame');
+  assert.doesNotMatch(frame, /HEALTHY/, 'the verdict word is not rendered on the card');
+  assert.match(frame, /●77↑/, 'the numeric health score dot renders');
+});
+
+test('card stats: two slots in one folder show their own health', () => {
+  const a = frameOf(makeAgent({ cwd: '/tmp/same', health: { score: 91, verdict: 'HEALTHY — x', verdictWord: 'HEALTHY', arrow: '' } }));
+  const b = frameOf(makeAgent({ cwd: '/tmp/same', health: { score: 42, verdict: 'AT RISK — x', verdictWord: 'AT RISK', arrow: '' } }));
+  assert.match(a, /●91/);
+  assert.match(b, /●42/);
 });

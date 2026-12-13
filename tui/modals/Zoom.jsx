@@ -27,7 +27,7 @@ import { Box, Text, useInput, useStdout } from 'ink';
 import { MODELS, modelColor, resolveAgentModel, modelByCli, resolveModelId } from '../lib/models.js';
 import { barCells, fitChips, keepWhole, fmtK, fmtMoney, fmtMoneyMeasured, fmtKMeasured, fmtDuration, humanize, trunc, UNKNOWN, UNMEASURED } from '../lib/format.js';
 import { zoomInnerWidth } from '../lib/zoomGeometry.js';
-import { readProjectHealth, healthColor, healthScoreText } from '../lib/projectHealth.js';
+import { healthColor, healthChipText } from '../lib/healthView.js';
 import PtyPane from '../zoom/PtyPane.jsx';
 import { classifyZoomKey } from '../zoom/zoomKeys.js';
 import { dlog } from '../lib/debugLog.js';
@@ -142,8 +142,9 @@ export default function Zoom({
              : status === 'error'   ? theme.red : theme.dim;
   const statusWord  = status === 'waiting' ? 'NEEDS INPUT' : (status || '').toUpperCase();
   const statusGlyph = STATUS_GLYPH[status] || '·';
-  // Session Health for this project (cached read; null until first scored turn).
-  const health = readProjectHealth(agent.cwd);
+  // 0515: Session Health, scored by mc from this session's own transcript.
+  // null until the session has a scored turn.
+  const health = agent.health || null;
 
   // Inner width inside the bordered modal — from the SAME helper that sizes
   // the fleet's PTY (0408/R3), so the modal chrome and the PTY body can never
@@ -312,13 +313,11 @@ export default function Zoom({
       parts: [['5h ', theme.dim], [`${fiveH.toFixed(0)}%`, pctColor(fiveH, theme)]] }] : []),
     ...(sevenD != null ? [{ group: 'usage', drop: 2,
       parts: [['7d ', theme.dim], [`${sevenD.toFixed(0)}%`, pctColor(sevenD, theme)]] }] : []),
-    // verdictWord is the first token of the verdict string read from
-    // <cwd>/.project-health/history.jsonl — untrusted, and an escape payload
-    // carries no whitespace so it survives the tokenizer. Sanitize before it
-    // reaches the terminal (0181 convention; Card dropped this field entirely
-    // in 0256, Zoom keeps it humanize()'d).
+    // 0515: mc writes verdictWord itself from a fixed set, but it still goes
+    // through humanize() (0181 convention). healthChipText prints `?` for an
+    // unmeasured score; the old `health.score.toFixed(0)` threw on null.
     ...(health ? [{ group: 'health', drop: 6, parts: [['health ', theme.dim],
-      [`●${health.score.toFixed(0)}${health.arrow}`, healthColor(health, theme)],
+      [healthChipText(health), healthColor(health, theme)],
       [` ${humanize(health.verdictWord)}`, theme.dim]] }] : []),
   ], innerW);
 

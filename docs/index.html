@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>BlueArch Mission Control — fleet command for your Claude Code agents</title>
-  <meta name="description" content="A keyboard-first terminal TUI to monitor & run dozens of real Claude Code agents — 10 live at once, every session saved and resumable — with live cost, context, and sub-agent tracking. Open source, self-hosted, made in the USA.">
+  <meta name="description" content="A keyboard-first terminal TUI to monitor & run dozens of real Claude Code agents — up to 64 live at once, every session saved and resumable — with live cost, context, session health and sub-agent tracking. Open source, self-hosted, made in the USA.">
   <meta property="og:title" content="BlueArch Mission Control">
   <meta property="og:description" content="Fleet command for your Claude Code agents. Open source, self-hosted, made in the USA.">
   <meta property="og:image" content="https://raw.githubusercontent.com/xxyjoel/ba-mission-control/main/assets/social-preview.png">
@@ -34,8 +34,8 @@
       <h1>Dozens of agents,<br>one keyboard.</h1>
       <p class="tag">
         A keyboard-first terminal TUI to monitor &amp; run dozens of <strong>real</strong> Claude Code
-        agents — 10 live at once, every session saved and instantly resumable —
-        with live cost, context, and sub-agent tracking.
+        agents — up to 64 live at once, every session saved and instantly resumable —
+        with live cost, context, session health and sub-agent tracking.
         No GUI. No Electron. No prefix keys.
       </p>
       <p class="slogan">Open source · self-hosted · made in the USA 🇺🇸</p>
@@ -137,6 +137,21 @@
           <div class="ico">⇄</div>
           <h3>Switch models mid-project</h3>
           <p>Move a running session between Claude models — Opus for the hard part, Sonnet for the grind — without losing the conversation. The context rides along; only the model changes.</p>
+        </div>
+        <div class="card">
+          <div class="ico">▥</div>
+          <h3>Side panel</h3>
+          <p>Cards in a column on the left; the selected session's own <code>claude</code> screen on the right. Type into it, step back, or switch tabs: details shows its processes, listening ports and MCP servers, and stops an orphan port with one key.</p>
+        </div>
+        <div class="card">
+          <div class="ico">±</div>
+          <h3>Every change, from git</h3>
+          <p>The changes tab lists the files uncommitted in a session's folder, with lines added and removed. A wide pane shows the picked file's diff beside the list; <code>↵</code> opens the whole diff.</p>
+        </div>
+        <div class="card">
+          <div class="ico">●</div>
+          <h3>Session health, per session</h3>
+          <p>mc scores each session from its own transcript — stuck loops, repeated errors, failed tools, token efficiency, and how the prompts are going — and shows the score and its trend on the card.</p>
         </div>
         <div class="card">
           <div class="ico">◎</div>

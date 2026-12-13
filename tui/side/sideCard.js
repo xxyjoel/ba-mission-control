@@ -2,7 +2,7 @@
 //
 //   [2] web-app                     ◉ INPUT?      ← who, and claude's state
 //   ▸ approve Edit · src/app.tsx →                ← the next step (the verdict)
-//   ctx ██▌····· 31% ⧗6h12m ⇄:5173 mcp 3✓ 1✗      ← vitals
+//   ctx ██▌····· 31% ⧗6h12m ●78↑ ⇄:5173           ← vitals
 //
 // Pure: everything comes from the snapshot and the process scan, so the line
 // budgets are unit-testable. Every part is cut to the card's inner width —
@@ -10,12 +10,17 @@
 // verdict rules are the grid card's own (cardStatus.js, cardVerdict.js).
 //
 // Tones are names, not colors: the component maps them to the theme.
-//   red | yellow | green | accent | blue | dim | faint | fg | white
+//   red | yellow | green | cyan | accent | blue | dim | faint | fg | white
+//
+// 0515: the vitals row shows the session's health (●78↑, scored by mc from the
+// session's own transcript) where the MCP chip (mcp 3✓ 1✗) used to be. The
+// details tab lists the MCP servers.
 
 import { resolveAgentModel } from '../lib/models.js';
 import { barCells, fmtDurShort, workedTimeMs, trunc, humanize, UNKNOWN } from '../lib/format.js';
 import { triageVerdict, backgroundRowText } from '../lib/cardVerdict.js';
 import { STATUS_GLYPH, pendingApproval } from '../lib/cardStatus.js';
+import { healthChipText, healthTone } from '../lib/healthView.js';
 
 const CTX_BAR_W = 8;
 
@@ -25,18 +30,6 @@ function statusTone(status, approval) {
   if (status === 'waiting') return 'yellow';
   if (status === 'error') return 'red';
   return 'dim';
-}
-
-// mcpCounts — connected vs not (failed, or needs sign-in). null when the
-// transcript has not been read, or the session has no MCP servers.
-export function mcpCounts(mcp) {
-  if (!Array.isArray(mcp) || mcp.length === 0) return null;
-  let ok = 0, bad = 0;
-  for (const s of mcp) {
-    if (s.state === 'connected') ok++;
-    else if (s.state === 'failed' || s.state === 'auth') bad++;
-  }
-  return { ok, bad };
 }
 
 // portsText — "⇄:5173", or "⇄:5173+2" when the session listens on more.
@@ -93,7 +86,7 @@ export function sideCardModel(agent, {
   }
   nextText = trunc(`▸ ${nextText}`, W);
 
-  // ── Row 3: vitals, cut lowest priority first: mcp, ports, then the bar ──
+  // ── Row 3: vitals, cut lowest priority first: ports, health, then the bar ──
   const model = resolveAgentModel(agent);
   const ctxKnown = !!(model && Number.isFinite(model.maxCtx) && model.maxCtx > 0);
   const ctxMeasured = agent.context != null;
@@ -105,7 +98,8 @@ export function sideCardModel(agent, {
   const worked = workedTimeMs(agent, now);
   const workedText = ` ⧗${worked != null ? fmtDurShort(worked) : UNKNOWN}`;
   const pText = portsText(ports);
-  const counts = mcpCounts(agent.mcp);
+  // No chip until the session has a scored turn (agent.health is null).
+  const health = agent.health || null;
 
   const fixed = 'ctx '.length + 1 + pctText.length + workedText.length;
   let room = W - fixed;
@@ -118,16 +112,11 @@ export function sideCardModel(agent, {
     if (room - len >= 4 || (!wantBar && room - len >= 0)) { room -= len; parts.push(make()); return true; }
     return false;
   };
-  if (pText) tryAdd(1 + pText.length, () => [{ text: ` ${pText}`, tone: 'blue' }]);
-  if (counts) {
-    const okT = `${counts.ok}✓`;
-    const badT = counts.bad > 0 ? ` ${counts.bad}✗` : '';
-    tryAdd(' mcp '.length + okT.length + badT.length, () => [
-      { text: ' mcp ', tone: 'dim' },
-      { text: okT, tone: 'green' },
-      ...(badT ? [{ text: badT, tone: 'red' }] : []),
-    ]);
+  if (health) {
+    const chip = ` ${healthChipText(health)}`;
+    tryAdd([...chip].length, () => [{ text: chip, tone: healthTone(health) }]);
   }
+  if (pText) tryAdd(1 + pText.length, () => [{ text: ` ${pText}`, tone: 'blue' }]);
   barW = Math.min(CTX_BAR_W, room);
   const vitals = [{ text: 'ctx ', tone: 'dim' }];
   if (wantBar && barW >= 4) {
