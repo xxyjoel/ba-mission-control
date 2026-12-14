@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- The side card's session health dot moved to the start of its bottom row,
+  before the context bar, so it sits in the card's bottom-left corner.
+
 ## [1.4.0] — 2026-12-13
 
 ### Added

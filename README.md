@@ -598,12 +598,13 @@ selected session's own claude screen fills the middle. From 180 columns, a
 │┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│ │ [1] api-server  OPUS 5.5  ⎇ main  ctx 96k …  │
 │┃ [1] api-server         ○ IDLE ┃│ │ claude's own screen, live                    │
 │┃ ▸ your turn →                  ┃│ │                                              │
-│┃ ctx ██▌····· 31% ⧗6h12m ●78↑   ┃│ │                                              │
+│┃ ●78↑ ctx ██▌····· 31% ⧗6h12m   ┃│ │                                              │
 ```
 
 - **Each card** has three rows: the slot, name and status; the next step;
-  and the vitals — the context bar, worked time `⧗`, the session health dot
-  `●78↑` and the first listening port `⇄:5173`. A narrow card drops the port
+  and the vitals. The vitals row starts with the session health dot `●78↑`
+  in the card's bottom-left corner, then the context bar, worked time `⧗`
+  and the first listening port `⇄:5173`. A narrow card drops the port
   first, then the health dot. The MCP servers are in the details tab.
 - **List mode** (the start): `↑` `↓` (or `j` `k`) move the selection, and
   the right pane follows it as a live view. It takes no keys, and it never

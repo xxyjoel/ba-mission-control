@@ -136,16 +136,18 @@ test('the card shows worked time, session health and ports; MCP stays in the det
   const m = sideCardModel({ ...BASE, health, mcp: [{ name: 'a', state: 'connected', tools: 3 }, { name: 'b', state: 'auth', tools: 0 }] },
     { ports: [{ pid: 1, port: 5173 }, { pid: 2, port: 3000 }], now: 0 });
   const v = textOf(m.vitals);
-  assert.match(v, /⧗6h12m ●78↑ ⇄:3000\+1/);
+  assert.match(v, /^●78↑ ctx .*⧗6h12m ⇄:3000\+1$/, 'health first (bottom-left), ports last');
   assert.equal(m.vitals.find((p) => p.text.includes('●')).tone, 'cyan', 'STABLE is cyan');
   assert.doesNotMatch(v, /mcp/, 'the MCP chip is gone from the card');
   assert.equal(portsText([]), '');
 });
 
 test('the health chip: none before a scored turn, ? for an unmeasured score, never 0', () => {
-  assert.doesNotMatch(textOf(sideCardModel({ ...BASE, health: null }, { now: 0 }).vitals), /●/);
+  const none = textOf(sideCardModel({ ...BASE, health: null }, { now: 0 }).vitals);
+  assert.doesNotMatch(none, /●/);
+  assert.match(none, /^ctx /, 'no chip: the row starts with ctx');
   const v = textOf(sideCardModel({ ...BASE, health: { score: null, verdict: '', verdictWord: '?', arrow: '' } }, { now: 0 }).vitals);
-  assert.match(v, /●\?/);
+  assert.match(v, /^●\? ctx /);
   assert.doesNotMatch(v, /●0/);
 });
 
@@ -153,9 +155,9 @@ test('a narrow card drops ports before health, and both before the bar gets unde
   const health = { score: 64, verdict: 'AT RISK — multiple weak dimensions', verdictWord: 'AT RISK', arrow: '↓' };
   const ports = [{ pid: 1, port: 5173 }];
   const wide = textOf(sideCardModel({ ...BASE, health }, { innerW: 42, ports, now: 0 }).vitals);
-  assert.match(wide, /●64↓ ⇄:5173/);
+  assert.match(wide, /^●64↓ ctx .* ⇄:5173$/);
   const mid = sideCardModel({ ...BASE, health }, { innerW: 26, ports, now: 0 });
-  assert.match(textOf(mid.vitals), /●64↓/);
+  assert.match(textOf(mid.vitals), /^●64↓ ctx /);
   assert.doesNotMatch(textOf(mid.vitals), /⇄/);
   assert.equal(mid.vitals.find((p) => p.text.includes('●')).tone, 'red', 'AT RISK is red');
 });

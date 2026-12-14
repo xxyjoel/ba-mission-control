@@ -2,7 +2,7 @@
 //
 //   [2] web-app                     ◉ INPUT?      ← who, and claude's state
 //   ▸ approve Edit · src/app.tsx →                ← the next step (the verdict)
-//   ctx ██▌····· 31% ⧗6h12m ●78↑ ⇄:5173           ← vitals
+//   ●78↑ ctx ██▌····· 31% ⧗6h12m ⇄:5173           ← health, then the vitals
 //
 // Pure: everything comes from the snapshot and the process scan, so the line
 // budgets are unit-testable. Every part is cut to the card's inner width —
@@ -14,7 +14,8 @@
 //
 // 0515: the vitals row shows the session's health (●78↑, scored by mc from the
 // session's own transcript) where the MCP chip (mcp 3✓ 1✗) used to be. The
-// details tab lists the MCP servers.
+// details tab lists the MCP servers. 0517: the health chip leads the row, at
+// the card's bottom-left corner.
 
 import { resolveAgentModel } from '../lib/models.js';
 import { barCells, fmtDurShort, workedTimeMs, trunc, humanize, UNKNOWN } from '../lib/format.js';
@@ -106,19 +107,19 @@ export function sideCardModel(agent, {
   let barW = Math.min(CTX_BAR_W, room);
   const wantBar = ctxKnown && ctxMeasured;
   // Optional parts, in priority order. Each is kept only if the bar keeps at
-  // least 4 cells (below that it is too short to read).
-  const parts = [];
-  const tryAdd = (len, make) => {
-    if (room - len >= 4 || (!wantBar && room - len >= 0)) { room -= len; parts.push(make()); return true; }
+  // least 4 cells (below that it is too short to read). Each takes one space
+  // to set it apart.
+  const fits = (len) => {
+    if (room - len >= 4 || (!wantBar && room - len >= 0)) { room -= len; return true; }
     return false;
   };
-  if (health) {
-    const chip = ` ${healthChipText(health)}`;
-    tryAdd([...chip].length, () => [{ text: chip, tone: healthTone(health) }]);
-  }
-  if (pText) tryAdd(1 + pText.length, () => [{ text: ` ${pText}`, tone: 'blue' }]);
+  const healthText = health ? healthChipText(health) : '';
+  const showHealth = !!healthText && fits(1 + [...healthText].length);
+  const showPorts = !!pText && fits(1 + pText.length);
   barW = Math.min(CTX_BAR_W, room);
-  const vitals = [{ text: 'ctx ', tone: 'dim' }];
+  const vitals = [];
+  if (showHealth) vitals.push({ text: healthText, tone: healthTone(health) }, { text: ' ', tone: 'dim' });
+  vitals.push({ text: 'ctx ', tone: 'dim' });
   if (wantBar && barW >= 4) {
     for (const c of barCells({ value: pct, width: barW })) {
       vitals.push({ text: c.char, tone: c.kind === 'empty' ? 'faint' : barTone });
@@ -128,7 +129,7 @@ export function sideCardModel(agent, {
   }
   vitals.push({ text: ` ${pctText}`, tone: over ? 'red' : near ? 'yellow' : 'dim' });
   vitals.push({ text: workedText, tone: 'dim' });
-  for (const p of parts) vitals.push(...p);
+  if (showPorts) vitals.push({ text: ` ${pText}`, tone: 'blue' });
 
   return {
     slotText, name, statusText, statusTone: statusTone(agent.status, approval),
