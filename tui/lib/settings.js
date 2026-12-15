@@ -45,6 +45,11 @@ export const SETTINGS_DEFAULTS = {
   // each session's CPU, memory and estimated watts). 'on' draws it when the
   // terminal is at least 180 columns wide; 'off' never does.
   powerColumn: 'on',
+  // 0518: how often top reads every app's energy for the power column.
+  // 'auto': every 1 s on mains power, every 5 s on battery (top costs about
+  // 12% of one CPU core at 1 s and 2.5% at 5 s). CPU, memory and
+  // compression refresh every 1 s whatever this says.
+  powerRefresh: 'auto',
   showFleetLog: true,
   fleetLogLines: 10,
   // 'narrative' (default) filters the fleet log to assistant text + errors
@@ -206,7 +211,8 @@ export const SETTINGS_SCHEMA = [
     { key: 'fleetLogMode',  label: 'Fleet log content', kind: 'cycle',  options: ['all', 'narrative'], desc: 'narrative: only assistant text + errors (skip bash/tools/sys). Shift+L cycles live.' },
     { key: 'cardShowTools', label: 'Card tail: show tool events',  kind: 'toggle', desc: 'Off (default): cards show user/asst/note only. Tools still visible in zoom.' },
     { key: 'hideClaudeUpdateBanner', label: 'Hide claude update banner in zoom', kind: 'toggle', desc: 'On (default): lift claude\'s own "update available" banner out of the zoom body and show it as a discrete chip on the right of the header.' },
-    { key: 'powerColumn',   label: 'Side layout: power column', kind: 'cycle', options: ['on', 'off'], desc: 'on: a third column with the Mac\'s power and battery (mc reads it from the battery gauge; Wattchdog adds chip and per-app watts while it runs) and each session\'s CPU, memory and estimated watts. Needs 180 columns or more. Changing it resizes every session once.' },
+    { key: 'powerColumn',   label: 'Side layout: power column', kind: 'cycle', options: ['on', 'off'], desc: 'on: a third column with the Mac\'s power, battery, CPU, memory and compression, the 10 apps and services with the highest energy impact (read with top), and each session\'s energy, CPU and memory. Wattchdog, while it runs, adds the chip and real per-app watts. Needs 180 columns or more. Changing it resizes every session once.' },
+    { key: 'powerRefresh',  label: 'Power column: app refresh', kind: 'cycle', options: ['auto', '1s', '2s', '5s'], desc: 'How often top reads every app\'s energy. auto: 1 s on mains power, 5 s on battery. top costs about 12% of one CPU core at 1 s and 2.5% at 5 s. CPU, memory and compression refresh every 1 s either way.' },
   ]},
   { id: 'colors', title: 'COLORS', items: [
     { key: 'theme', label: 'Color theme', kind: 'cycle',

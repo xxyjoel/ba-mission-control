@@ -77,6 +77,9 @@ function makeSandbox() {
     // at once, instead of a real claude that outlives the file and writes into
     // the deleted sandbox.
     CLAUDE_BIN: '/usr/bin/false',
+    // 0518: no test starts the real top (it costs about 1.5 s of CPU to
+    // start). The power feed's tests drive a fake one.
+    MC_NO_TOP: '1',
   };
   mkdirSync(env.MC_CONFIG_DIR, { recursive: true });
   mkdirSync(env.XDG_STATE_HOME, { recursive: true });

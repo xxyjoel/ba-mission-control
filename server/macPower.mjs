@@ -25,7 +25,9 @@
 // session's ≈ watts are its CPU share of the Mac's watts (powerModel.js).
 //
 // Not available without native code: the chip (SoC) watts, per-app watts and
-// the SMC's live system power.
+// the SMC's live system power. 0518: per-app energy impact (a score, not
+// watts) comes from top instead (server/topStream.mjs), and the power feed
+// (server/powerFeed.mjs) reads this gauge every 5 s.
 // TODO(native-power): a small helper calling proc_pid_rusage (ri_energy_nj)
 // would give each session's real watts: mc's sessions are the user's own
 // processes, so no root is needed. Wattchdog's RusageCollector.swift has it.
@@ -33,7 +35,6 @@
 import { execFile } from 'node:child_process';
 import { cpus } from 'node:os';
 
-export const MAC_POWER_READ_EVERY_MS = 10_000;
 const IOREG_TIMEOUT_MS = 3_000;
 const MAX_HISTORY = 60;
 const U63 = 2n ** 63n;
