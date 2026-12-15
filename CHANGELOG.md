@@ -6,7 +6,33 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- The power column lists the 10 apps and services with the highest energy
+  impact (Apple's score, the same as Activity Monitor's Energy tab), read
+  from one long-lived `top`. Helper processes count under their app, and
+  `└ mc sessions` shows your sessions' share under your terminal app.
+- The power column's SYSTEM section shows the Mac's CPU, memory used of
+  total, memory pressure, compressed memory (with its ratio) and swap.
+- A `mc itself` row shows mc's own CPU and memory, and the CPU of the `top`
+  it runs.
+- Setting **Power column: app refresh** (`powerRefresh`): `auto` (1 s on
+  mains power, 5 s on battery), `1s`, `2s` or `5s`. `MC_NO_TOP=1` turns
+  `top` off.
+
 ### Changed
+- The power column refreshes every second: CPU, memory and compression
+  always, the apps and sessions at `top`'s interval. It used to refresh
+  every 10 s. `top` costs about 12% of one CPU core at 1 s and 2.5% at
+  5 s (measured on an M4 Pro), which is why `auto` slows it on battery.
+  When the column is hidden, mc's checks stop at once and `top` stops 15 s
+  later, so a short pop-up does not restart it.
+- Each session's energy, CPU and memory now come from `top`'s sample, so
+  they are per-second figures. Memory is `top`'s figure for each process,
+  close to Activity Monitor's, so it reads differently from the old `ps`
+  resident size. Each session row has a memory column.
+- A session's `≈ W` is now its share of the Mac's energy impact, applied
+  to the Mac's watts. It used to be its share of the Mac's CPU.
+- The battery gauge is read every 5 s instead of every 10 s.
 - The side card's session health dot moved to the start of its bottom row,
   before the context bar, so it sits in the card's bottom-left corner.
 

@@ -211,6 +211,7 @@ Configurable env vars:
 | `REPO_PARENTS` | see `server/repos.mjs` | Colon-separated parent dirs scanned for the New Session repo picker. Recursive to depth 3. Overridden by a folder chosen in-app via `:repos` (which persists to settings). |
 | `MC_MOCK`      | _unset_        | Fixture name (e.g. `approval-request`) — when set, every launched session replays a JSONL fixture from `server/fixtures/` instead of spawning a real `claude` subprocess. Use for deterministic Zoom UX iteration without API spend. |
 | `MC_STATUS_DIR` | `~/.local/state/claude-mc/status` | Absolute path for the per-session hook status files. mc passes it to claude so the hook writes where mc reads. Used by the real-claude tests. |
+| `MC_NO_TOP`    | _unset_        | `1` stops mc from running `top` for the power column. The column then shows no apps section, and the sessions' numbers come from the 10 s process scan. The test runner sets it. |
 | `MC_HEAP_LOG`  | _unset_        | When set, logs memory (rss/heap) + per-structure counts every 60 s to `~/.local/state/claude-mc/heap/` for diagnosing long-uptime memory growth. Independent of this, `kill -USR2 <mc pid>` writes a heap snapshot on demand (owner-only, `0600`). Off by default. |
 
 Settings (theme, density, grid columns, **max windows per pane**, ctx
@@ -671,65 +672,118 @@ Settings → LAYOUT → **Side layout: power column** (`powerColumn`, default
 columns wide. Turning it on or off resizes every session once; nothing else
 changes claude's size.
 
-The column has two sections: **SYSTEM**, the whole Mac, on top, and
-**SESSION IMPACT**, your sessions' share of it, below.
+The column has three sections: **SYSTEM**, the whole Mac, on top;
+**APPS & SERVICES**, the 10 that use the most energy; and **SESSION
+IMPACT**, your sessions' share, below.
 
 ```
-╭ POWER ────────────────────────── Wattchdog ╮
+╭ POWER ──────────────────────────── mc · 1s ╮
 │ SYSTEM ─────────────────────────────────── │   the whole Mac
-│ total 14.2 W ▃▃▄▄▃▃▄▅▆▅▄▄▃▃▃▄▄▅▅▄▃▃▄▄▃     │
-│ chip 9.5 W · rest 4.7 W                    │
-│ battery 71%  3h41m left  32°C  −14.16 W    │
-│ health 91% · 148 cycles · −6.84 Wh         │
-│ top apps                                   │
-│ Xcode       ▂▂▂▂▂▃▆    2.65 W              │
-│ Terminal    ▂▂▃▃▂▂▂    1.80 W              │
-│  └ mc sessions        ≈ 0.94 W             │
+│ total 10.3 W ███▇▇▆▆▇                      │   battery gauge, every 5 s
+│ cpu 26%              █▅▄▅▅▅▆▄▄▅▅▄ 14 cores │   every 1 s
+│ mem 19.1 of 24.0 GB · pressure normal      │   every 1 s
+│ compressed 6.7 GB, 3.1× · swap 3.6/4.0 GB  │   every 1 s
+│ battery 28%  1h16m left  27°C  −10.28 W    │
+│ health 80% · 232 cycles · −0.03 Wh         │
+│                                            │
+│ APPS & SERVICES ────────────────────────── │   top 10 by energy impact
+│ by energy impact        cpu impact   ≈ W   │
+│ WindowServer       ██   40%   39.8  6.16   │
+│ Terminal           ▇█   19%   18.7  2.89   │
+│  └ mc sessions          12%   12.1  1.87   │   mc runs inside Terminal
+│ Google Chrome      █▄  1.3%    1.3  0.20   │
+│ …                                          │
 │                                            │
 │ SESSION IMPACT ─────────────────────────── │   your sessions
-│ ≈ 0.94 W of 14.2 W █░░░░░░░░░░░░░░░░░░░ 7% │   their share of the Mac
+│ ≈ 1.87 W of 10.3 W ███░░░░░░░░░░░░░░░ 18%  │   their share of the Mac
 │ 3 sessions · cpu 26% · mem 840 MB          │
-│ session         2 min          cpu   ≈ W   │   ranked by CPU
-│ [2] api-server  ▁▂▅▇█▆▄▂▁▁▂▃   14%  0.51   │   the selected one lists its programs
-│  ├ node :5173                 9.8%  0.35   │
-│  └ claude                     3.4%  0.12   │
-│ [3] web-app     ▂▃▅▆▅▃▂▂▃▅▆▅   12%  0.43   │
+│ mc itself: cpu 0.6% · 22 MB · reader 2.5%  │   mc's own cost
+│ session        2 min      cpu   mem   ≈ W  │   ranked by CPU
+│ [2] api-server ▁▂▅▇█▆▄▂   14%  498M  0.92  │   the selected one lists its programs
+│  ├ node :5173            9.8%  195M  0.63  │
+│  └ claude                3.4%  293M  0.23  │
+│ [3] web-app    ▂▃▅▆▅▃▂▂   12%  244M  0.78  │
 │ 1 more under 1% · 1 paused                 │
 │                                            │
 │ [2] api-server  last 5 min                 │
 │ cpu ▁▁▂▂▅▇█▆▄▂▁▁▁▂▃▃▂▁▁▁▂▂▃▅▆▅▃▂▁▁  14%    │
-│ mem ▅▅▅▅▅▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆  498 MB │
-│ ≈ an estimate: Terminal's watts by CPU     │
+│ mem ▅▅▅▅▅▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆  498M   │
+│ ≈ W: share of the Mac's energy impact      │
 ╰────────────────────────────────────────────╯
 ```
 
-- **SYSTEM: mc reads the Mac's watts and battery itself.** Every 10 s,
-  while the column shows, it runs `ioreg -r -c AppleSmartBattery`. That
-  takes no root and about 10 ms. The total is the battery gauge's
-  whole-system draw, which refreshes every few seconds to a minute. A Mac
-  with no battery shows `total —`. The title row says `mc`.
+- **How often it refreshes.** While the column shows, mc checks the Mac's
+  CPU, memory and compression every second. The apps and the sessions
+  refresh at `top`'s interval: every 1 s on mains power, every 5 s on
+  battery. The title row shows that interval (`mc · 1s`). Settings →
+  LAYOUT → **Power column: app refresh** (`powerRefresh`: `auto`, `1s`,
+  `2s`, `5s`) pins it. The battery gauge is read every 5 s, because it
+  does not refresh faster.
+- **What the checks cost.** Measured on an M4 Pro with about 540
+  processes: `top` uses about 12% of one CPU core at 1 s and 2.5% at
+  5 s. It costs the same whatever it is asked to show, because it samples
+  every process. mc's own reading (CPU, memory, the gauge) uses under 1%.
+  The `mc itself` row shows mc and its `top` reader live. When the column is
+  hidden (a pop-up, another view), mc's own checks stop at once and `top`
+  stops 15 s later. A pop-up open for a few seconds does not restart `top`,
+  which costs about 1.5 s of CPU each time. `MC_NO_TOP=1` turns `top` off:
+  the column then has no apps section, and the sessions come from the 10 s
+  process scan.
+- **Ranking.** The list is ranked on each app's average over the last 5 s,
+  and `impact` and `≈ W` show that average, so one spike does not reorder
+  the list. `cpu` is the latest sample.
+- **SYSTEM: mc reads the Mac itself.**
+  - Watts and battery come from `ioreg -r -c AppleSmartBattery`. That
+    takes no root and about 10 ms. The total is the battery gauge's
+    whole-system draw. A Mac with no battery shows `total —`.
+  - `cpu` is the whole Mac, 0–100%, from the kernel's CPU counters.
+  - `mem` and `compressed` come from `vm_stat` and `sysctl`, counted the way
+    Activity Monitor counts them. Used is app memory + wired + compressed.
+    `compressed` is the RAM the compressor holds, and `3.1×` is how much data
+    it holds per byte. `pressure` is the kernel's level: normal (green),
+    warning (yellow) or critical (red). The swap turns yellow at 90% full.
+- **APPS & SERVICES: the 10 with the highest energy impact.**
+  - The numbers come from `top`'s POWER column. That is Apple's energy
+    impact, the same unitless score as Activity Monitor's Energy tab. It
+    is a score, not watts.
+  - mc reads it from one `top` child that keeps running. `/usr/bin/top`
+    sees every process without root.
+  - A helper process counts under its app: Chrome's helpers count under
+    Google Chrome. Your terminal's shells, mc and mc's sessions count under
+    the terminal, with `└ mc sessions` below it. A background service
+    started by launchd is its own row.
+  - `≈ W` is the app's share of the Mac's total energy impact, applied to
+    the Mac's watts.
+  - Names are the kernel's process names, so they are cut at 16 characters.
+  - `kernel_task` has no energy impact in `top`, so it does not show.
 - **Wattchdog adds more while it runs.** Wattchdog is a separate macOS menu
   bar app. While its snapshot file
   (`~/Library/Application Support/Wattchdog/snapshot.json`) is under 30 s
-  old, mc uses it instead. It adds `chip` (the processor chip's share of
-  the total) and the top apps, and the title row says `Wattchdog`. mc does
-  not read Wattchdog's accessory list.
+  old, mc uses it instead for the watts, `chip` (the processor chip's share
+  of the total) and the app list, which then shows real watts per app. The
+  title row says `Wattchdog`. mc does not read Wattchdog's accessory list.
 - **SESSION IMPACT: the first row is your sessions' share of the Mac.** It
-  shows their watts, the Mac's total, a bar and the percent. When mc cannot
-  estimate the sessions' watts, the row shows `≈ — W` and no share.
-- **CPU and memory per session** come from mc's own process scan (claude plus
-  everything under it), the same 10 s scan as the details tab.
-- **Watts per session are an estimate**, marked `≈`. On mc's own reading,
-  a session's watts are its share of the whole Mac's CPU, applied to the
-  Mac's watts. That share includes the screen and the rest of the Mac's
-  baseline, so it reads high. With Wattchdog, mc shares out the terminal
-  app's watts by CPU instead. It finds your terminal app from
-  `TERM_PROGRAM`. When that app is not in Wattchdog's top 10, or mc cannot
-  tell which app it is, the watts show `—`.
-- On a short terminal, rows go in this order: the top apps, the selected
-  session's graphs, the chip and health lines, the other sessions (quietest
-  first), the battery, the totals line. Both section labels, the Mac's total,
-  the share row and the selected session always stay.
+  shows their watts, the Mac's total, a bar and the percent. With no
+  battery gauge it shows their share of the Mac's energy impact instead.
+  When mc cannot estimate either, the row shows `≈ — W` and no share.
+- **Energy, CPU and memory per session** cover claude plus everything under
+  it, from `top`'s sample. Ports come from the 10 s process scan, the same
+  one the details tab uses. Memory is `top`'s figure for each process, which
+  is close to Activity Monitor's Memory column.
+- **Watts per session are an estimate**, marked `≈`. A session's watts are
+  its share of the Mac's energy impact, applied to the Mac's watts. That
+  share includes the screen and the rest of the Mac's baseline, so it reads
+  high. Before `top`'s first sample, mc uses the session's share of the
+  Mac's CPU instead. With Wattchdog, mc shares out the terminal app's watts
+  by CPU. It finds your terminal app from `TERM_PROGRAM`. When that app is
+  not in Wattchdog's top 10, or mc cannot tell which app it is, the watts
+  show `—`.
+- On a short terminal, rows go in this order: the selected session's
+  graphs, the chip and health lines, `mc itself`, the apps after the 5th,
+  the other sessions (quietest first), the battery, the totals line, the
+  gaps, the column labels, the apps after the 3rd, the apps section, then
+  the compression, memory and CPU lines. The section labels, the Mac's
+  total, the share row and the selected session always stay.
 
 The card's `⧗` is the time claude spent working (the sum of its turns, plus
 the turn running now), not the age of the conversation. Past 24 hours it
@@ -1040,6 +1094,9 @@ server/
   sessionHealth.mjs   Session health score from one transcript (port of session-benchmarking's session scoring)
   procTree.mjs        Processes and listening ports under each claude (ps + lsof, side layout only)
   macPower.mjs        mc's own power reading for the power column (ioreg battery gauge, CPU)
+  powerFeed.mjs       The power column's 1 s clock: CPU, memory, the gauge, top's apps and the sessions
+  sysMemory.mjs       The Mac's memory, compression, swap and pressure (vm_stat, sysctl)
+  topStream.mjs       One long-lived top: every process's CPU, memory and energy impact
   wattchdog.mjs       Reads Wattchdog's snapshot for the power column (used while fresh)
   repos.mjs           Recursive repo scanner for the New Session picker
 ```
