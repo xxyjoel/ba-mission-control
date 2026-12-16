@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>BlueArch Mission Control — fleet command for your Claude Code agents</title>
-  <meta name="description" content="A keyboard-first terminal TUI to monitor & run dozens of real Claude Code agents — up to 64 live at once, every session saved and resumable — with live cost, context, session health and sub-agent tracking. Open source, self-hosted, made in the USA.">
+  <meta name="description" content="A keyboard-first terminal TUI to monitor & run dozens of real Claude Code agents — up to 64 live at once, every session saved and resumable — with exact status, live cost, context, session health, and each session's power, CPU and memory. Open source, self-hosted, made in the USA.">
   <meta property="og:title" content="BlueArch Mission Control">
   <meta property="og:description" content="Fleet command for your Claude Code agents. Open source, self-hosted, made in the USA.">
   <meta property="og:image" content="https://raw.githubusercontent.com/xxyjoel/ba-mission-control/main/assets/social-preview.png">
@@ -34,8 +34,9 @@
       <h1>Dozens of agents,<br>one keyboard.</h1>
       <p class="tag">
         A keyboard-first terminal TUI to monitor &amp; run dozens of <strong>real</strong> Claude Code
-        agents — up to 64 live at once, every session saved and instantly resumable —
-        with live cost, context, session health and sub-agent tracking.
+        agents — up to 64 live at once, every session saved and instantly resumable.
+        See whose turn it is, what each session costs, its health score, and its
+        own power, CPU and memory.
         No GUI. No Electron. No prefix keys.
       </p>
       <p class="slogan">Open source · self-hosted · made in the USA 🇺🇸</p>
@@ -110,8 +111,8 @@
         </div>
         <div class="card">
           <div class="ico">▸</div>
-          <h3>Triage at a glance</h3>
-          <p>Each card answers "does this need me, when, and what next" — todo burndown plus a status-driven next-action verb.</p>
+          <h3>Know whose turn it is</h3>
+          <p>Status comes from the state claude writes about itself, not from watching the screen. Each card says what it needs: <b>needs approval</b>, <b>needs input</b>, <b>your turn</b>, or a light-orange <b>new reply</b> you haven't read. Work still running never reads as your turn.</p>
         </div>
         <div class="card">
           <div class="ico">↵</div>
@@ -140,18 +141,33 @@
         </div>
         <div class="card">
           <div class="ico">▥</div>
-          <h3>Side panel</h3>
-          <p>Cards in a column on the left; the selected session's own <code>claude</code> screen on the right. Type into it, step back, or switch tabs: details shows its processes, listening ports and MCP servers, and stops an orphan port with one key.</p>
+          <h3>Fleet and session, side by side</h3>
+          <p>Cards in a column on the left, the selected session's live <code>claude</code> screen beside them, the power column on the right. One-row header. Settings, New Session and the shell open as pop-ups in front of your cards.</p>
+        </div>
+        <div class="card">
+          <div class="ico">ϟ</div>
+          <h3>Power, CPU &amp; memory per session</h3>
+          <p>Each session's energy, CPU and memory, refreshed as often as every second. Above them: the Mac's watts, CPU, memory, compression and swap, and the 10 apps using the most energy. No root, no extra app.</p>
         </div>
         <div class="card">
           <div class="ico">±</div>
-          <h3>Every change, from git</h3>
-          <p>The changes tab lists the files uncommitted in a session's folder, with lines added and removed. A wide pane shows the picked file's diff beside the list; <code>↵</code> opens the whole diff.</p>
+          <h3>Details and diffs</h3>
+          <p>The details tab shows what runs under a session: processes, listening ports, MCP servers and background jobs. The changes tab lists the folder's changed files from git, with the diff beside the list.</p>
         </div>
         <div class="card">
           <div class="ico">●</div>
-          <h3>Session health, per session</h3>
-          <p>mc scores each session from its own transcript — stuck loops, repeated errors, failed tools, token efficiency, and how the prompts are going — and shows the score and its trend on the card.</p>
+          <h3>Session health, built in</h3>
+          <p>mc scores each session from its own transcript: stuck loops, failed tools, token efficiency, and how the prompts are going. The score and its trend sit on every card. Nothing extra to install.</p>
+        </div>
+        <div class="card">
+          <div class="ico">!</div>
+          <h3>A shell beside your agents</h3>
+          <p>Press <code>!</code> for a shell over the fleet. Opened from a card, it moves to that session's folder and keeps its history between uses. Run git, sign in to your cloud, or check the files an agent is changing, without leaving mc.</p>
+        </div>
+        <div class="card">
+          <div class="ico">↳</div>
+          <h3>Background work, never hidden</h3>
+          <p>Shell jobs and agents a session left running show on its card with their age, and the card says <b>check back</b> until they finish. <code>:bg</code> finds conversations still running outside your fleet.</p>
         </div>
         <div class="card">
           <div class="ico">◎</div>
