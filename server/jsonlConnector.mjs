@@ -220,8 +220,34 @@ function firstLine(text, maxLen = 200) {
 // expensive) models (a Fable 5.1 turn on the 1.1.13 catalog: $0.00 shown,
 // ~$0.51 real). Fall back to the newest same-family rate, flagged
 // estimatedPricing (estimatedPricingFor in tui/lib/models.js).
+//
+// 0519: an advisor call is a second model reading the whole conversation. Its
+// tokens are NOT in the top-level usage counts: they sit in
+// `usage.iterations[]` as `type: "advisor_message"` with their own `model`.
+// They are added here, so every cost path counts them. The main model's own
+// iterations (`type: "message"`) are already in the top-level counts.
 export function deriveCost(usage, modelId) {
   if (!usage || !modelId) return 0;
+  let advisor = 0;
+  if (Array.isArray(usage.iterations)) {
+    for (const it of usage.iterations) {
+      if (it && it.type === 'advisor_message') advisor += priceUsage(it, it.model || modelId);
+    }
+  }
+  return priceUsage(usage, modelId) + advisor;
+}
+
+// advisorCost — the advisor part of one usage block alone (0519).
+export function advisorCost(usage, modelId) {
+  if (!usage || !Array.isArray(usage.iterations)) return 0;
+  let advisor = 0;
+  for (const it of usage.iterations) {
+    if (it && it.type === 'advisor_message') advisor += priceUsage(it, it.model || modelId);
+  }
+  return advisor;
+}
+
+function priceUsage(usage, modelId) {
   const m = MODELS[modelId] || lookupByCliModel(modelId) || estimatedPricingFor(modelId);
   if (!m) return 0;
   const inTok = usage.input_tokens || 0;
