@@ -247,16 +247,26 @@ export function advisorCost(usage, modelId) {
   return advisor;
 }
 
+// 0520: a cache write is priced by how long it lives. The models.js rate
+// (costPerMTokCacheCreation) is the 5-minute write, 1.25x input. A 1-hour
+// write costs 2x input, and Claude Code mostly writes the 1-hour cache.
+// claude splits the count in `usage.cache_creation`; without the split every
+// write is priced as 5-minute, as before.
+export const CACHE_1H_INPUT_MULT = 2;
+
 function priceUsage(usage, modelId) {
   const m = MODELS[modelId] || lookupByCliModel(modelId) || estimatedPricingFor(modelId);
   if (!m) return 0;
   const inTok = usage.input_tokens || 0;
-  const ccTok = usage.cache_creation_input_tokens || 0;
+  const ccAll = usage.cache_creation_input_tokens || 0;
+  const cc1h = Math.min(ccAll, Number(usage.cache_creation?.ephemeral_1h_input_tokens) || 0);
+  const ccTok = ccAll - cc1h;
   const crTok = usage.cache_read_input_tokens || 0;
   const outTok = usage.output_tokens || 0;
   return (
     inTok  * (m.costPerMTokIn || 0) +
     ccTok  * (m.costPerMTokCacheCreation || (m.costPerMTokIn || 0) * 1.25) +
+    cc1h   * (m.costPerMTokIn || 0) * CACHE_1H_INPUT_MULT +
     crTok  * (m.costPerMTokCacheRead     || (m.costPerMTokIn || 0) * 0.10) +
     outTok * (m.costPerMTokOut || 0)
   ) / 1_000_000;

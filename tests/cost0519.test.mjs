@@ -54,3 +54,14 @@ test('a line with no message id is still added (old behaviour)', () => {
   applySidechainUsage(a, u, OPUS);
   near(a.costSession, 2 * deriveCost(u, OPUS));
 });
+
+test('a 1-hour cache write costs 2x input; a 5-minute one keeps the table rate', () => {
+  const u = {
+    input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0,
+    cache_creation_input_tokens: 3_000_000,
+    cache_creation: { ephemeral_1h_input_tokens: 1_000_000, ephemeral_5m_input_tokens: 2_000_000 },
+  };
+  near(deriveCost(u, OPUS), 1 * 4 * 2 + 2 * 5);   // $8 for 1h, $10 for 5m
+  // No split: every write at the table rate, as before.
+  near(deriveCost({ cache_creation_input_tokens: 1_000_000 }, OPUS), 5);
+});
