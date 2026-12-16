@@ -9,11 +9,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 - The header's `cost·week` is now the plan week's cost for the whole Claude
   account: `≈$X`, estimated from the 7d plan % and this Mac's dollars per
-  plan point. The estimate errs low. Until mc has learned a rate it shows
-  this Mac's dollars, labelled `Mac`.
-- Setting **Weekly budget (header)** (`weeklyBudgetUSD`, default $250, 0
+  plan point. It is meant to err low; that assumes the plan counts use in
+  proportion to API price, which is not verified. Until mc has learned a
+  rate it shows this Mac's dollars, labelled `Mac`.
+- Setting **Weekly budget (header)** (`weeklyBudgetUSD`; 0, the default,
   hides it). The week figure turns yellow at 80% and red at 100%. Display
-  only.
+  only. It replaces the fixed $250 the header showed before.
 - The details tab's COST section: the session's cost since it started, and
   its share of this plan week by model, with advisor calls and tokens.
 - The power column lists the 10 apps and services with the highest energy
@@ -32,9 +33,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - mc counts spending by recounting claude's saved conversations, not by
   adding up session totals. The old running tally could count the same
   spend again and showed days of over $12,000. The daily budget now counts
-  every Claude Code reply on this Mac since local midnight (it was UTC).
-- The grid cards no longer show the session's cost; it is in the details
-  tab and zoom.
+  every Claude Code reply on this Mac since local midnight: claude runs
+  outside mc count too, and the day starts at local midnight (it was UTC).
+- The grid cards no longer show the session's cost. It is in the details
+  tab (side layout) and in zoom (the grid layout has no details tab). The
+  dashboard keeps its COST column for sorting.
 - A session's cost counts advisor calls, and each sub-agent reply once
   (claude writes a streamed reply several times). 1-hour cache writes are
   priced at 2× input, not the 5-minute rate.

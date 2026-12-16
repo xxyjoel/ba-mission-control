@@ -119,9 +119,9 @@ export const SETTINGS_DEFAULTS = {
   costCapUSD: 0,
   // 0520: the header's weekly budget (USD), display only. The header shows
   // the plan week's total against it, yellow from 80%, red at 100%. Nothing
-  // is refused. 0 hides the budget. 250 is the figure the header used before
-  // it was a setting.
-  weeklyBudgetUSD: 250,
+  // is refused. 0 (the default) hides the budget; there is no right number
+  // to guess. The header showed a fixed $250 before it was a setting.
+  weeklyBudgetUSD: 0,
   // Spend cap for the calendar day (local midnight; 0520: was UTC). 0
   // disables. 0520: "today's total" is every Claude Code reply on this Mac
   // today, recounted from claude's saved conversations (server/costLedger.mjs).

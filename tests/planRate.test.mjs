@@ -85,3 +85,15 @@ test('planWeekStart: the plan week, else Monday', () => {
   assert.equal(planWeekStart({ sevenDay: { resetsAt: 1 } }, new Date(2026, 11, 14, 0, 1).getTime()), new Date(2026, 11, 14).getTime());
   assert.equal(localMidnight(new Date(2026, 11, 16, 10, 30).getTime()), new Date(2026, 11, 16).getTime());
 });
+
+test('planWeekStart: right after a reset (no live reading) the week starts at the reset', () => {
+  const hist = recordReading(emptyHistory(), { t: R - 3 * H, pct: 90, resetsAt: R });
+  const afterReset = R + 2 * H;
+  // mergeUsage drops the expired window: usedPct null, resetsAt 0.
+  const gone = { sevenDay: { usedPct: null, resetsAt: 0 } };
+  assert.equal(planWeekStart(gone, afterReset, hist), R);
+  // A window that ended over a week ago does not count.
+  assert.notEqual(planWeekStart(gone, R + WEEK_MS + H, hist), R);
+  // A live reading still wins.
+  assert.equal(planWeekStart({ sevenDay: { resetsAt: R + WEEK_MS } }, afterReset, hist), R);
+});

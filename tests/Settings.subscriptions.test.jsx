@@ -7,7 +7,7 @@
 //      now exists. NOTES keeps its body and moves from key 8 to key 9.
 //      0520 changed the SAFETY tab (5) in the fixture on purpose: "Fleet daily
 //      budget" became "Daily budget", and a "Weekly budget (header)" row
-//      (default 250 USD) follows it. No other row changed.
+//      (default 0 USD) follows it. No other row changed.
 //   2. The new tab: auth probes run once, when the tab is first opened (never
 //      for other tabs), through injected fake providers — no real CLI runs.
 import '../tests/lib/force-color.js';

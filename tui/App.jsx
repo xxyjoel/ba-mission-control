@@ -769,10 +769,18 @@ export default function App({
   // today's local midnight. It re-checks the active files every 15 s.
   const usageRef = useRef(usage);
   usageRef.current = usage;
-  const ledgerSince = (now = Date.now()) => Math.min(planWeekStart(usageRef.current, now), localMidnight(now));
+  const ledgerSince = (now = Date.now()) => Math.min(planWeekStart(usageRef.current, now, planHistRef.current), localMidnight(now));
+  // Redraw only when a figure can have moved: new replies, the first count
+  // done, a new day or a new window start (0464: an idle mc must not redraw).
+  const costSigRef = useRef('');
   useEffect(() => {
     const ledger = ledgerRef.current;
-    const bump = () => setCostTick(n => n + 1);
+    const bump = () => {
+      const sig = `${ledger.ready ? 1 : 0}:${ledger.version}:${ledger.since}:${localMidnight()}`;
+      if (sig === costSigRef.current) return;
+      costSigRef.current = sig;
+      setCostTick(n => n + 1);
+    };
     ledger.setSince(ledgerSince());
     ledger.on('change', bump);
     ledger.start();
@@ -796,7 +804,7 @@ export default function App({
     const ledger = ledgerRef.current;
     if (!ledger.ready) return;
     const now = Date.now();
-    const localUsd = ledger.total(planWeekStart(usage, now));
+    const localUsd = ledger.total(planWeekStart(usage, now, planHistRef.current));
     setDayCost(ledger.total(localMidnight(now)));
     const resetsAt = usage?.sevenDay?.resetsAt;
     const w = planHistRef.current.windows?.[String(resetsAt)];

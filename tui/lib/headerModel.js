@@ -23,7 +23,7 @@ import { usageAgeText } from './usage.js';
 
 // 0520: the week's total and its budget. The budget is the weeklyBudgetUSD
 // setting (0 hides it); the total is planRate.weekFigure:
-//   kind 'est' → `≈$345` an estimate for the whole account (a floor)
+//   kind 'est' → `≈$345` an estimate for the whole account (planRate.js)
 //   kind 'mac' → `$241 Mac` this Mac's Claude Code only (no rate yet)
 export function budgetTone(usd, budget) {
   if (!(budget > 0)) return 'fg';

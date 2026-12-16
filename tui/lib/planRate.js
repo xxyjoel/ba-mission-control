@@ -9,17 +9,20 @@
 //   2. For each pair of readings at least MIN_POINTS apart in one window:
 //        rate = this Mac's $ between them ÷ (points gained + 1).
 //      Use elsewhere (cloud tasks, other devices) only adds points, so every
-//      such rate is at or below the true $ per point. The highest one is the
-//      best floor. The % comes in whole points, so the real gain between two
-//      readings can be up to 1 point more than shown; the + 1 keeps each rate
-//      a floor even then. Pairs under MIN_POINTS are skipped: that + 1 would
-//      swamp them.
+//      such rate is at or below the true $ per point, and the highest one is
+//      the closest. The % comes in whole points, so the real gain between two
+//      readings can be up to 1 point more than shown; the + 1 covers that.
+//      Pairs under MIN_POINTS are skipped: that + 1 would swamp them.
+//      NOT VERIFIED: this holds only if the plan counts use in proportion to
+//      API-price dollars across models and token kinds. If it weighs them
+//      differently, a stretch with an unusual mix gives a high rate, and the
+//      highest rate over 4 weeks then overstates the week.
 //   3. The rate belongs to the plan, not the week, so the best rate of each
 //      of the last RATE_WINDOWS weeks counts.
 //   4. estimate = plan % × best rate, never below this Mac's own $.
 //
-// So the estimate is a FLOOR: the account spent at least about this much.
-// With no pair yet (a new install, or the first hours of a week) there is no
+// So the estimate is meant as a floor (the account spent at least about
+// this much), with the caveat in step 2. With no pair yet (a new install, or the first hours of a week) there is no
 // rate, and mc shows this Mac's dollars, labelled as such. Nothing is made up.
 //
 // Measured 2026-12-16 (Fri 10:00 → Wed 10:29 of one week, before the + 1):
@@ -84,11 +87,20 @@ export function withBest(hist, resetsAt, best) {
   return { ...hist, windows: { ...hist.windows, [key]: { ...w, best: best || null } } };
 }
 
-// The week the total covers: the plan's week when there is a reading,
-// else Monday 00:00 local to now.
-export function planWeekStart(usage, now = Date.now()) {
+// The week the total covers: the plan's week when there is a live reading.
+// Right after a reset the reading is gone (mergeUsage drops an expired
+// window) until a claude on this Mac writes a new one; the history still
+// knows when the last window ended, and the new week started then.
+// Else Monday 00:00 local to now.
+export function planWeekStart(usage, now = Date.now(), hist = null) {
   const r = usage?.sevenDay?.resetsAt;
   if (Number.isFinite(r) && r > now && r - now <= WEEK_MS) return r - WEEK_MS;
+  let ended = -Infinity;
+  for (const k of Object.keys(hist?.windows || {})) {
+    const t = Number(k);
+    if (Number.isFinite(t) && t <= now && now - t < WEEK_MS && t > ended) ended = t;
+  }
+  if (ended > -Infinity) return ended;
   const d = new Date(now);
   const back = (d.getDay() + 6) % 7;       // days since Monday
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() - back).getTime();

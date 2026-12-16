@@ -75,7 +75,12 @@ test('0464: idle ticks with an unchanged fleet cause zero App re-renders and zer
   const startCommits = frames.length;
   const startStore = storeStamp();
   assert.ok(startStore, 'the boot sync should have written sessions.json for the live slot');
-  const startMin = Math.floor(Date.now() / 60_000);
+  // The idle clock picks up a new minute on the next idle tick (3 s), so a
+  // minute that began up to one tick before the window repaints inside it.
+  // 0520: two full-suite runs failed with 1 commit and 0 allowed. In the
+  // runs a probe watched, the only redraw in the window was that clock row.
+  // 3.5 s covers the tick.
+  const startMin = Math.floor((Date.now() - 3500) / 60_000);
   // Covers at least two idle ticks (first at ~0.7 s, then every 3 s).
   await wait(7000);
   const endMin = Math.floor(Date.now() / 60_000);

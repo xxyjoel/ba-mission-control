@@ -49,9 +49,9 @@ terminals in the right directories. The actual conversations.
 against a weekly budget you set. Anthropic gives no dollar figure for a plan, only the
 plan %, and that counts every device and cloud task on the account. mc recounts this
 Mac's spending from claude's saved conversations and learns the dollars per plan point
-from it. The header then shows `≈$X`, an estimate for the whole account that errs low.
-Each session's own cost is in its details tab: by model, with sub-agents and advisor
-calls counted once each.
+from it. The header then shows `≈$X`, an estimate for the whole account.
+Each session's own cost is in its details tab (zoom, in the grid layout): by model,
+with sub-agents and advisor calls counted once each.
 
 **Stop a runaway agent, don't just watch it.** `:cap <slot> <usd>` refuses to send
 another message once a session reaches its limit. `:budget <usd>` refuses new launches,
@@ -1086,19 +1086,29 @@ of the use, not a bill.
 - **The whole account.** The 7d % counts every device, cloud scheduled task
   and claude.ai. Each time it rises, mc saves the reading
   (`~/.config/claude-mc/plan-rate.json`). For two readings at least 4 points
-  apart, this Mac's dollars between them ÷ (points gained + 1) is a floor for
-  the dollars per point: use elsewhere only adds points. mc takes the
-  highest such rate from this week and the last 3, and shows
-  `≈$` = 7d % × that rate, never below this Mac's own figure.
-- **Until there is a rate** (a new install, early in a week) the header shows
-  this Mac's dollars, labelled: `cost·week $241.00 Mac/$500`.
-- **The budget** is the *Weekly budget* setting (SAFETY tab, default $250;
-  0 hides it). The figure turns yellow at 80% and red at 100%. It only
-  shows; it refuses nothing. The daily budget below is the one that refuses.
+  apart, mc divides this Mac's dollars between them by (points gained + 1).
+  Use elsewhere only adds points, so each such rate is at or below the real
+  dollars per point. mc takes the highest rate from this week and the last
+  3, and shows `≈$` = 7d % × that rate, never below this Mac's own figure.
+- **Until there is a rate** (a new install, the first restart after an
+  upgrade, early in a week) the header shows this Mac's dollars, labelled:
+  `cost·week $241.00 Mac/$500`. A rate needs mc to see the 7d % rise by 4
+  points while it runs.
+- **The budget** is the *Weekly budget* setting (SAFETY tab; 0, the
+  default, hides it). The figure turns yellow at 80% and red at 100%. It
+  only shows; it refuses nothing. The daily budget below is the one that
+  refuses.
 
-The estimate errs low. It cannot see a rate that only use elsewhere set, and
-the plan % comes in whole points. The plan % in the strip can also lag while
-no claude on this Mac runs (see above).
+Limits:
+- The estimate is meant to err low, but that is not verified. It holds
+  only if the plan counts use in proportion to API-price dollars across
+  models and token kinds. If the plan weighs them differently, a stretch
+  with an unusual mix can give a high rate, and the estimate then runs high.
+- This Mac's recount ran 0–5% below claude's own session totals on 10 of
+  12 sessions checked (2026-12-16), and 18.5% below on one long session
+  from October. The cause of the gap is not known.
+- The plan % in the strip can lag while no claude on this Mac runs (see
+  above), and the estimate lags with it.
 
 Inside modals, `Esc` closes and `Tab` cycles fields.
 
@@ -1542,7 +1552,8 @@ The suite uses Node's built-in `node:test` runner plus
   the same reply in a resumed or forked file, sub-agent files and advisor
   calls; a half-written last line waits for its end.
 - `tests/planRate.test.mjs` — the plan-week estimate: readings only on a
-  rise, the highest floor rate, this Mac's dollars until a rate exists.
+  rise, the highest rate, this Mac's dollars until a rate exists, and the
+  new week starting at the reset even before a new reading.
 - `tests/status.replay.test.mjs` — every status misreport ever filed is
   checked in as a recording and replayed through the live pipeline, so a
   status bug that is fixed stays fixed.
