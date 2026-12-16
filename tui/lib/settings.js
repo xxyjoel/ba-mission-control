@@ -117,8 +117,15 @@ export const SETTINGS_DEFAULTS = {
   // :cap <slot> <usd> (0 disables). There is no :resetcap verb (0452).
   // Designed to catch runaway Bash-loops before they cost $20.
   costCapUSD: 0,
-  // Fleet-wide cumulative spend cap for the calendar day (UTC). 0
-  // disables. budgetBlocked() in tui/App.jsx refuses the launch paths
+  // 0520: the header's weekly budget (USD), display only. The header shows
+  // the plan week's total against it, yellow from 80%, red at 100%. Nothing
+  // is refused. 0 hides the budget. 250 is the figure the header used before
+  // it was a setting.
+  weeklyBudgetUSD: 250,
+  // Spend cap for the calendar day (local midnight; 0520: was UTC). 0
+  // disables. 0520: "today's total" is every Claude Code reply on this Mac
+  // today, recounted from claude's saved conversations (server/costLedger.mjs).
+  // budgetBlocked() in tui/App.jsx refuses the launch paths
   // (New Session, :template, :resume, :resume-all, boot auto-resume,
   // :clear/:restart, :cr) once today's total reaches this number (>=).
   // Crash auto-restart and the :model/:perm respawn are not gated.
@@ -226,7 +233,8 @@ export const SETTINGS_SCHEMA = [
   { id: 'safety', title: 'SAFETY', items: [
     { key: 'broadcastConfirm', label: 'Confirm before broadcast', kind: 'toggle', desc: 'Stops a stray ↵ from blasting all sessions' },
     { key: 'costCapUSD',       label: 'Per-slot cost cap',  kind: 'number', min: 0, max: 100, step: 0.5, unit: ' USD', desc: '0 disables. When a session reaches this, further sends are refused until you raise or disable it with :cap <slot> <usd> (0 disables).' },
-    { key: 'dailyBudgetUSD',   label: 'Fleet daily budget', kind: 'number', min: 0, max: 1000, step: 1, unit: ' USD', desc: '0 disables. Refuses new launches and resumes once today\'s fleet total reaches this.' },
+    { key: 'dailyBudgetUSD',   label: 'Daily budget', kind: 'number', min: 0, max: 1000, step: 1, unit: ' USD', desc: '0 disables. Refuses new launches and resumes once today\'s Claude Code spending on this Mac reaches this.' },
+    { key: 'weeklyBudgetUSD',  label: 'Weekly budget (header)', kind: 'number', min: 0, max: 100000, step: 50, unit: ' USD', desc: '0 hides it. The header shows the plan week\'s total against this: yellow from 80%, red at 100%. Display only: nothing is refused.' },
   ]},
   // PLUGINS — memory-management features. Each row toggles a plugin
   // declared in tui/lib/plugins.js. The `desc` column shows what the

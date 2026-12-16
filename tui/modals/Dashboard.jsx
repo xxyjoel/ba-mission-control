@@ -24,6 +24,7 @@ import React, { useState, useMemo } from 'react';
 import { Box, Text, useInput } from 'ink';
 import { modelColor, resolveAgentModel } from '../lib/models.js';
 import { fmtK, fmtMoney, fmtMoneyMeasured, fmtDuration, trunc, padCol, humanize, UNMEASURED } from '../lib/format.js';
+import { fmtWeek } from '../lib/headerModel.js';
 
 // Ordered list of sortable columns — `S` cycles through these.
 const SORT_KEYS = ['slot', 'status', 'ctx', 'tpm', 'cost', 'age'];
@@ -96,6 +97,7 @@ export default function Dashboard({
   threshold,
   theme,
   weekCost = 0,
+  weekKind = 'mac',
   dayCost = 0,
   budget = 0,
   onClose,
@@ -193,7 +195,7 @@ export default function Dashboard({
         )}
         <Text color={theme.dim}>  ·  </Text>
         <Text color={theme.faint}>week </Text>
-        <Text color={theme.fg}>{fmtMoney(weekCost)}</Text>
+        <Text color={theme.fg}>{fmtWeek(weekCost, weekKind)}</Text>
       </Box>
 
       <Box marginTop={1}>

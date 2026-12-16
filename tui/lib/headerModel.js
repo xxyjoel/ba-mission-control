@@ -1,7 +1,7 @@
 // tui/lib/headerModel.js — 0502: the one-line header.
 //
 //   ▶ bluearch-mc  █ 7 live  work 1  wait 0  idle 6  err 0  ⚠ 1 orphan port · x
-//                                  plan 5h 18% ↻2h · 7d 44% ↻3d  cost·week $96/$250  CST 15:43
+//                                  plan 5h 18% ↻2h · 7d 44% ↻3d  cost·week ≈$345/$500  CST 15:43
 //
 // It replaces two rows (three with Cursor): the old header and the Aggregate
 // row. What left the header moved to the dashboard (D): version, session
@@ -21,9 +21,34 @@ import stringWidth from 'string-width';
 import { fmtMoney, fmtMoneyMeasured, trunc, humanize } from './format.js';
 import { usageAgeText } from './usage.js';
 
-// TODO(week-cap): a fixed $250, carried over from Aggregate.jsx. It is not
-// the user's number: derive it from a setting (or the plan) instead.
-export const WEEK_CAP = 250;
+// 0520: the week's total and its budget. The budget is the weeklyBudgetUSD
+// setting (0 hides it); the total is planRate.weekFigure:
+//   kind 'est' → `≈$345` an estimate for the whole account (a floor)
+//   kind 'mac' → `$241 Mac` this Mac's Claude Code only (no rate yet)
+export function budgetTone(usd, budget) {
+  if (!(budget > 0)) return 'fg';
+  const r = usd / budget;
+  if (r >= 1) return 'red';
+  if (r >= 0.8) return 'yellow';
+  return 'fg';
+}
+// The week's total as plain text, for the dashboard and zoom.
+export function fmtWeek(usd, kind = 'mac') {
+  const v = Number.isFinite(usd) ? usd : 0;
+  return kind === 'est' ? `≈$${Math.round(v)}` : `${fmtMoney(v)} Mac`;
+}
+export function weekCostParts({ usd = 0, kind = 'mac', budget = 0 } = {}) {
+  const v = Number.isFinite(usd) ? usd : 0;
+  // An estimate shows whole dollars: its cents would be false precision.
+  const money = kind === 'est' ? `≈$${Math.round(v)}` : fmtMoney(v);
+  const tone = budgetTone(v, budget);
+  const mac = kind === 'est' ? [] : [{ text: ' Mac', tone: 'dim' }];
+  const cap = budget > 0 ? [{ text: `/$${Math.round(budget)}`, tone: 'dim' }] : [];
+  return {
+    full: [{ text: 'cost·week ', tone: 'dim' }, { text: money, tone }, ...mac, ...cap],
+    short: [{ text: 'wk ', tone: 'dim' }, { text: money, tone }],
+  };
+}
 const SEP = 2;            // cells between segments
 const MIN_SPLIT = 2;      // cells between the left and right groups
 
@@ -83,6 +108,7 @@ function planParts(usage, fmtReset, now) {
 export function headerModel(input, cells) {
   const {
     agents = [], orphanPorts = 0, usage = null, fmtReset = null, weekCost = 0,
+    weekKind = 'mac', weekBudget = 0,
     providers = null, zone = '', nowStr = '', now = Date.now(),
   } = input || {};
   const live = agents.filter(a => a && a.status !== 'empty');
@@ -119,10 +145,8 @@ export function headerModel(input, cells) {
 
   const plan = planParts(usage, fmtReset, now);
   if (plan) add('plan', 'right', 3, plan.full, plan.short);
-  const wk = weekCost || 0;
-  add('week', 'right', 4,
-    [{ text: 'cost·week ', tone: 'dim' }, { text: fmtMoney(wk), tone: wk / WEEK_CAP > 0.8 ? 'yellow' : 'fg' }, { text: `/$${WEEK_CAP}`, tone: 'dim' }],
-    [{ text: 'wk ', tone: 'dim' }, { text: fmtMoney(wk), tone: wk / WEEK_CAP > 0.8 ? 'yellow' : 'fg' }]);
+  const wk = weekCostParts({ usd: weekCost || 0, kind: weekKind, budget: weekBudget });
+  add('week', 'right', 4, wk.full, wk.short);
   // Cursor: one short cell, only when it is signed in. Never summed with
   // Claude's numbers (their baselines differ; 0420).
   const cursor = Array.isArray(providers) ? providers.find(p => p && p.id === 'cursor') : null;

@@ -45,15 +45,18 @@ conversation through `claude --resume`, in its own folder and branch, on the mod
 was using, with the tokens and dollars it had already spent carried forward. Not empty
 terminals in the right directories. The actual conversations.
 
-**See the bill while it runs.** Every session shows its own token counts, context
-pressure and running cost, derived from the usage claude records for each turn and
-priced against a per-model rate table. Sub-agent and workflow fan-out is attributed
-back to the session that spawned it, so one agent spawning five still gives you one
-honest number.
+**See the bill while it runs.** The header shows what Claude cost this plan week,
+against a weekly budget you set. Anthropic gives no dollar figure for a plan, only the
+plan %, and that counts every device and cloud task on the account. mc recounts this
+Mac's spending from claude's saved conversations and learns the dollars per plan point
+from it. The header then shows `≈$X`, an estimate for the whole account that errs low.
+Each session's own cost is in its details tab: by model, with sub-agents and advisor
+calls counted once each.
 
 **Stop a runaway agent, don't just watch it.** `:cap <slot> <usd>` refuses to send
 another message once a session reaches its limit. `:budget <usd>` refuses new launches,
-resumes, `:clear` / `:restart` and `:cr` once the fleet reaches its daily figure. Both act on the
+resumes, `:clear` / `:restart` and `:cr` once today's Claude Code spending on this Mac
+reaches its daily figure. Both act on the
 next message or launch: a turn that is already running finishes, so the final total can
 end up a little past the figure. These refuse work; they do not just report it afterwards.
 
@@ -423,14 +426,15 @@ The fleet header (`Header.jsx`) is **one row**, in the grid and the side
 layout, whatever subscriptions are connected:
 
 ```
-▶ bluearch-mc  █ 4 live  work 1  wait 1  err 0  ⚠ 1 orphan port · x     plan 5h 18% ↻2h · 7d 44% ↻3d  cost·week $96.00/$250  CST 15:43
+▶ bluearch-mc  █ 4 live  work 1  wait 1  err 0  ⚠ 1 orphan port · x     plan 5h 18% ↻2h · 7d 44% ↻3d  cost·week ≈$345/$500  CST 15:43
 ```
 
 - Left: the live count; `work`, `wait` and `err` always; `paused` and `idle`
   only when there are any; the orphan-port and API-retry warnings only when
   there are any.
-- Right: Claude's plan use (5h and 7d, with their resets), the week's cost
-  against the cap, and the local clock labelled with your time zone. With
+- Right: Claude's plan use (5h and 7d, with their resets), the plan week's
+  cost against your weekly budget (see [Plan week cost](#plan-week-cost)),
+  and the local clock labelled with your time zone. With
   Cursor signed in, a short `cursor $x` cell shows Cursor's own cost; it is
   never added to Claude's numbers.
 - On a narrow terminal the header shortens cells first (the resets go, then
@@ -659,6 +663,9 @@ selected session's own claude screen fills the middle. From 180 columns, a
   claude (program names only, never arguments) with their listening ports;
   orphan ports; MCP servers (connected, failed, needs sign-in) and plugins and
   skills, read from claude's own transcript; and background shells and agents.
+  Its COST section shows the session's cost since it started, and its share
+  of this plan week: by model, advisor calls, replies and tokens. The grid
+  cards show no cost.
 - **Orphan ports.** A port is an orphan when a process that started under a
   session's claude still listens after that claude ended. The header shows
   `⚠ N orphan ports · x`. `x` asks to stop the first one; `y` confirms. mc
@@ -1063,9 +1070,35 @@ plan  5h 1% ↻4h 50m  ·  7d 29% ↻2d 19h
 These are **plan-side** percentages (the actual Anthropic quota), not
 just what Mission Control has observed. The file changes only when a status
 line runs in some claude on the machine; we re-read it every 8 seconds, and
-the strip adds `· 34m old` in yellow once the numbers are over 10 minutes old. The
-locally-tracked `cost·week` figure to the left of it is independent —
-it's the rolling $ spend Mission Control itself has booked.
+the strip adds `· 34m old` in yellow once the numbers are over 10 minutes old.
+
+### Plan week cost
+
+The header's `cost·week` is what Claude cost in the plan's week (from the
+last 7d reset), at API prices. A plan bills a flat fee, so this is the value
+of the use, not a bill.
+
+- **This Mac's spending.** mc recounts every Claude Code reply on this Mac,
+  in mc or not, from claude's saved conversations (`~/.claude/projects`). It
+  counts each reply once, with sub-agents and advisor calls. The first count
+  reads only this week's files (0.4 s for a 180 MB week); after that mc
+  re-checks the active files every 15 seconds.
+- **The whole account.** The 7d % counts every device, cloud scheduled task
+  and claude.ai. Each time it rises, mc saves the reading
+  (`~/.config/claude-mc/plan-rate.json`). For two readings at least 4 points
+  apart, this Mac's dollars between them ÷ (points gained + 1) is a floor for
+  the dollars per point: use elsewhere only adds points. mc takes the
+  highest such rate from this week and the last 3, and shows
+  `≈$` = 7d % × that rate, never below this Mac's own figure.
+- **Until there is a rate** (a new install, early in a week) the header shows
+  this Mac's dollars, labelled: `cost·week $241.00 Mac/$500`.
+- **The budget** is the *Weekly budget* setting (SAFETY tab, default $250;
+  0 hides it). The figure turns yellow at 80% and red at 100%. It only
+  shows; it refuses nothing. The daily budget below is the one that refuses.
+
+The estimate errs low. It cannot see a rate that only use elsewhere set, and
+the plan % comes in whole points. The plan % in the strip can also lag while
+no claude on this Mac runs (see above).
 
 Inside modals, `Esc` closes and `Tab` cycles fields.
 
@@ -1209,9 +1242,9 @@ status pill, ctx %, tok/min, $ session, age, activity. Sortable:
 - `↵` zooms the highlighted slot
 - `D` or `esc` closes
 
-The header also surfaces today's fleet spend and the configured budget
-when one is set — so "how much have I spent today?" is one keystroke
-from any view.
+The dashboard's top line shows today's spending on this Mac against the
+daily budget, and the plan week's total — so "how much have I spent
+today?" is one keystroke from any view.
 
 ### Cost guardrails — `:cap` and `:budget`
 
@@ -1228,19 +1261,22 @@ opt in):
   (`:cap 3 10` bumps slot 3 to $10). A hand-set cap stays until that slot is
   relaunched (`:cap <slot> 0` turns it off but still counts as hand-set).
 - **Daily budget** — `:budget <usd>` refuses to start sessions once today's
-  fleet-wide spend reaches the budget: New Session, `:template`, `:resume`,
+  Claude Code spending on this Mac (every claude, in mc or not, since local
+  midnight) reaches the budget: New Session, `:template`, `:resume`,
   `:resume-all`, auto-resume at boot, `:clear` / `:restart` (refused before
   the kill) and `:cr`. Sessions already running keep running, and a running
   session that restarts itself is not blocked: crash auto-restart, and the
   restart that `:model` or `:perm` does. Use `:budget 0` to disable. `:budget` alone
-  shows today's spend.
+  shows today's spend. In the first second after mc starts, before the first
+  count of today's spending, a launch is refused with `counting today's
+  spending`, and auto-resume at boot waits for the count.
 
 Both limits act on the next message or launch. A turn that is already
 running finishes, and a message queued before the cap was reached is still
 sent, so the final total can end a little past the figure.
 
 Both also have form-editable rows under the SAFETY section of the
-settings menu (`,` or `esc`).
+settings menu (`,` or `esc`), next to the header's weekly budget.
 
 ### Session templates — `:template <name>`
 
@@ -1502,8 +1538,11 @@ The suite uses Node's built-in `node:test` runner plus
   auto-resume, `:clear` / `:restart` and `:cr` launch nothing.
 - `tests/sessionSave.sighup.test.mjs` — closing the terminal keeps the full
   resumable record.
-- `tests/costStore.twoInstances.test.mjs` — two running copies of mc cannot
-  corrupt each other's spend ledger.
+- `tests/costLedger.test.mjs` — each reply counts once: streamed copies,
+  the same reply in a resumed or forked file, sub-agent files and advisor
+  calls; a half-written last line waits for its end.
+- `tests/planRate.test.mjs` — the plan-week estimate: readings only on a
+  rise, the highest floor rate, this Mac's dollars until a rate exists.
 - `tests/status.replay.test.mjs` — every status misreport ever filed is
   checked in as a recording and replayed through the live pipeline, so a
   status bug that is fixed stays fixed.

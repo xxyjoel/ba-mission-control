@@ -33,8 +33,9 @@ test('bestRate: the highest $ per point over pairs at least MIN_POINTS apart', (
   // Local $ is $1 per time unit.
   const cost = (a, b) => b - a;
   const b = bestRate(readings, cost);
-  // pairs ≥4 pts: (0,10)=20/10=2, (0,30)=30/30=1, (2,10)=10/8=1.25, (2,30)=20/28, (10,30)=10/20
-  assert.equal(b.rate, 2);
+  // rate = $ ÷ (points + 1). Pairs ≥4 pts: (0,10) 20/11, (0,30) 30/31,
+  // (2,10) 10/9, (2,30) 20/29, (10,30) 10/21.
+  assert.equal(b.rate, 20 / 11);
   assert.equal(b.points, 10);
   assert.equal(bestRate([{ t: 0, pct: 0 }, { t: 10, pct: MIN_POINTS - 1 }], cost), null, 'too few points');
   assert.equal(bestRate([{ t: 0, pct: 0 }, { t: 10, pct: 9 }], () => 0), null, 'no local $: no rate');

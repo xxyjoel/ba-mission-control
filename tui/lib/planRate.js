@@ -7,11 +7,13 @@
 //
 //   1. Each time the plan % rises, mc saves the reading (time, %, window).
 //   2. For each pair of readings at least MIN_POINTS apart in one window:
-//        rate = this Mac's $ between them ÷ points gained.
+//        rate = this Mac's $ between them ÷ (points gained + 1).
 //      Use elsewhere (cloud tasks, other devices) only adds points, so every
 //      such rate is at or below the true $ per point. The highest one is the
-//      best floor. Pairs under MIN_POINTS are skipped: the % comes in whole
-//      points, so a 1-point step can be almost 2 points of real use.
+//      best floor. The % comes in whole points, so the real gain between two
+//      readings can be up to 1 point more than shown; the + 1 keeps each rate
+//      a floor even then. Pairs under MIN_POINTS are skipped: that + 1 would
+//      swamp them.
 //   3. The rate belongs to the plan, not the week, so the best rate of each
 //      of the last RATE_WINDOWS weeks counts.
 //   4. estimate = plan % × best rate, never below this Mac's own $.
@@ -20,13 +22,14 @@
 // With no pair yet (a new install, or the first hours of a week) there is no
 // rate, and mc shows this Mac's dollars, labelled as such. Nothing is made up.
 //
-// Measured 2026-12-16 (Fri 10:00 → Wed 10:29 of one week): $ per point over
-// three stretches was $3.93, $5.00 and $2.41. With $5.00 at 69% the estimate
-// is about $345, against about $258 spent on the Mac itself.
+// Measured 2026-12-16 (Fri 10:00 → Wed 10:29 of one week, before the + 1):
+// $ per point over three stretches was $3.93, $5.00 and $2.41, against about
+// $258 spent on the Mac itself.
 
 import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { getConfigDir } from './configDir.js';
+import { isReadOnlyMode } from './instanceLock.js';
 
 export const MIN_POINTS = 4;
 export const KEEP_WINDOWS = 6;
@@ -63,7 +66,7 @@ export function bestRate(readings, costBetween, minPoints = MIN_POINTS) {
       if (points < minPoints) continue;
       const usd = costBetween(r[i].t, r[j].t);
       if (!(usd > 0)) continue;
-      const rate = usd / points;
+      const rate = usd / (points + 1);
       if (!best || rate > best.rate) best = { rate, usd, points, t0: r[i].t, t1: r[j].t };
     }
   }
@@ -132,12 +135,12 @@ export function loadPlanHistory() {
   }
 }
 export function savePlanHistory(h) {
-  if (!h) return;
+  if (!h || isReadOnlyMode()) return;   // a second mc must not write (0365)
   try {
     const dir = getConfigDir();
-    mkdirSync(dir, { recursive: true });
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
     const p = join(dir, FILE);
-    writeFileSync(p + '.tmp', JSON.stringify(h));
+    writeFileSync(p + '.tmp', JSON.stringify(h), { mode: 0o600 });
     renameSync(p + '.tmp', p);
   } catch { /* best effort: losing it only delays the estimate */ }
 }

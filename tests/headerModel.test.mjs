@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import stringWidth from 'string-width';
-import { headerModel } from '../tui/lib/headerModel.js';
+import { headerModel, weekCostParts } from '../tui/lib/headerModel.js';
 
 const NOW = 1_800_000_000_000;
 const usage = {
@@ -38,7 +38,7 @@ test('the header never exceeds its width, for every provider set, with every war
   for (const providers of PROVIDER_SETS) {
     for (let w = 0; w <= 300; w += 1) {
       const m = headerModel({
-        agents, orphanPorts: 3, usage, fmtReset: () => '1h', weekCost: 240,
+        agents, orphanPorts: 3, usage, fmtReset: () => '1h', weekCost: 240, weekKind: 'est', weekBudget: 250,
         providers, zone: 'CST', nowStr: '15:43', now: NOW,
       }, w);
       const drawn = stringWidth(text(m.left)) + stringWidth(text(m.right))
@@ -52,7 +52,7 @@ test('the header never exceeds its width, for every provider set, with every war
 
 test('wide: everything shows, with the reset times and the zone', () => {
   const m = headerModel({
-    agents, orphanPorts: 1, usage, fmtReset: () => '1h', weekCost: 96,
+    agents, orphanPorts: 1, usage, fmtReset: () => '1h', weekCost: 96, weekBudget: 250,
     providers: PROVIDER_SETS[2], zone: 'CST', nowStr: '15:43', now: NOW,
   }, 300);
   const t = all(m);
@@ -62,7 +62,7 @@ test('wide: everything shows, with the reset times and the zone', () => {
   assert.match(t, /⚠ 1 orphan port · x/);
   assert.match(t, /⚠ 1 api retrying/);
   assert.match(t, /plan 5h 42% ↻1h · 7d 91% ↻1h · 45m old/);
-  assert.match(t, /cost·week \$96\.00\/\$250/);
+  assert.match(t, /cost·week \$96\.00 Mac\/\$250/, 'no rate yet: this Mac\'s dollars, labelled');
   assert.match(t, /CST 15:43/);
   // Cursor's own cost only, never added to Claude's.
   assert.match(t, /cursor \$0\.25/);
@@ -84,14 +84,24 @@ test('no Cursor cell while Cursor is signed out; no plan cell without usage', ()
   const t = all(headerModel({ agents, providers: PROVIDER_SETS[3], nowStr: '15:43', now: NOW }, 300));
   assert.doesNotMatch(t, /cursor/);
   assert.doesNotMatch(t, /plan/);
-  assert.match(t, /cost·week \$0\.00\/\$250/);
+  assert.match(t, /cost·week \$0\.00 Mac(?!\/)/, 'budget 0 hides the budget');
 });
 
-test('the week cost turns yellow past 80% of the cap', () => {
-  const tone = (wk) => headerModel({ agents: [], weekCost: wk, nowStr: '1' }, 300)
+test('0520: the week total turns yellow from 80% of the budget, red at 100%', () => {
+  const tone = (wk, budget = 250) => headerModel({ agents: [], weekCost: wk, weekBudget: budget, nowStr: '1' }, 300)
     .right.find(s => s.key === 'week').parts[1].tone;
   assert.equal(tone(100), 'fg');
   assert.equal(tone(201), 'yellow');
+  assert.equal(tone(250), 'red');
+  assert.equal(tone(9999, 0), 'fg', 'no budget: no colour');
+});
+
+test('0520: an estimate shows whole dollars with ≈ and no "Mac" label', () => {
+  const t = all(headerModel({ agents: [], weekCost: 344.6, weekKind: 'est', weekBudget: 500, nowStr: '1' }, 300));
+  assert.match(t, /cost·week ≈\$345\/\$500/);
+  assert.doesNotMatch(t, /Mac/);
+  const short = weekCostParts({ usd: 344.6, kind: 'est', budget: 500 }).short.map(p => p.text).join('');
+  assert.equal(short, 'wk ≈$345');
 });
 
 test('outside text in the zone label is cleaned', () => {

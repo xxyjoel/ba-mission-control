@@ -26,6 +26,7 @@ import React, { useState, useMemo } from 'react';
 import { Box, Text, useInput, useStdout } from 'ink';
 import { MODELS, modelColor, resolveAgentModel, modelByCli, resolveModelId } from '../lib/models.js';
 import { barCells, fitChips, keepWhole, fmtK, fmtMoney, fmtMoneyMeasured, fmtKMeasured, fmtDuration, humanize, trunc, UNKNOWN, UNMEASURED } from '../lib/format.js';
+import { fmtWeek } from '../lib/headerModel.js';
 import { zoomInnerWidth } from '../lib/zoomGeometry.js';
 import { healthColor, healthChipText } from '../lib/healthView.js';
 import PtyPane from '../zoom/PtyPane.jsx';
@@ -64,7 +65,7 @@ function shortToolName(name) {
 
 export default function Zoom({
   agent, derived, threshold, onClose, onCyclePerm,
-  theme, width = 104, height, usage, fmtReset, weekCost = 0,
+  theme, width = 104, height, usage, fmtReset, weekCost = 0, weekKind = 'mac',
   hideUpdateBanner = true,
 }) {
   // Ctrl+T → tools summary strip (off by default; off is the default
@@ -308,7 +309,7 @@ export default function Zoom({
     { group: 'tok', drop: 4, parts: [['out ', theme.dim], [`${fmtKMeasured(agent.tokensOut)}↑`, theme.fg]] },
     { group: 'tok', drop: 5, parts: [['cache ', theme.dim], [fmtKMeasured(agent.tokensCacheRead), theme.faint]] },
     { group: 'cost', drop: 1, parts: [[`${costPrefix}${fmtMoneyMeasured(agent.costSession)}`, theme.fg],
-      [' (wk ', theme.dim], [fmtMoney(weekCost || 0), theme.fg], [')', theme.dim]] },
+      [' (wk ', theme.dim], [fmtWeek(weekCost || 0, weekKind), theme.fg], [')', theme.dim]] },
     ...(fiveH != null ? [{ group: 'usage', drop: 2,
       parts: [['5h ', theme.dim], [`${fiveH.toFixed(0)}%`, pctColor(fiveH, theme)]] }] : []),
     ...(sevenD != null ? [{ group: 'usage', drop: 2,
@@ -522,7 +523,7 @@ export default function Zoom({
             <Box>
               <Text color={theme.dim}>cost · week    </Text>
               <Box flexGrow={1} />
-              <Text color={theme.fg}>{fmtMoney(weekCost || 0)}</Text>
+              <Text color={theme.fg}>{fmtWeek(weekCost || 0, weekKind)}</Text>
             </Box>
             <Box>
               <Text color={theme.dim}>turns          </Text>

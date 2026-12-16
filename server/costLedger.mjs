@@ -87,6 +87,8 @@ export class CostLedger extends EventEmitter {
     this._busy = null;
     this._timer = null;
     this._gen = 0;              // bumps on a reset; a scan from before it stops
+    this.version = 0;           // bumps whenever entries change
+    this._cum = null;           // { version, ts: [], sum: [] } for between()
   }
 
   // Keep replies from `ms` on. An earlier start than before needs every file
@@ -102,13 +104,14 @@ export class CostLedger extends EventEmitter {
       this.ready = false;
       this.lastWalk = 0;
       this._gen++;
+      this.version++;
       return;
     }
     if (ms === this.since) return;
     this.since = ms;
     let dropped = false;
     for (const [id, e] of this.entries) if (e.ts < ms) { this.entries.delete(id); dropped = true; }
-    if (dropped) this.emit('change');
+    if (dropped) { this.version++; this.emit('change'); }
   }
 
   start({ tickMs = LEDGER_TICK_MS } = {}) {
@@ -147,6 +150,7 @@ export class CostLedger extends EventEmitter {
     if (gen !== this._gen) return false;
     const first = !this.ready;
     this.ready = true;
+    if (first) this.emit('ready');
     if (added || first) this.emit('change');
     return added;
   }
@@ -284,7 +288,24 @@ export class CostLedger extends EventEmitter {
     if (prev && prev.out > e.out) return false;
     if (prev && prev.out === e.out && prev.usd === e.usd) return false;
     this.entries.set(e.id, prev ? { ...e, ts: Math.min(prev.ts, e.ts) } : e);
+    this.version++;
     return true;
+  }
+
+  // between(t0, t1) — the same as total(t0, t1), in O(log n) after one sort
+  // per change. For planRate.bestRate, which asks for many ranges.
+  between(t0, t1) {
+    if (!this._cum || this._cum.version !== this.version) {
+      const list = [...this.entries.values()].sort((a, b) => a.ts - b.ts);
+      const ts = new Array(list.length);
+      const sum = new Array(list.length + 1);
+      sum[0] = 0;
+      for (let i = 0; i < list.length; i++) { ts[i] = list[i].ts; sum[i + 1] = sum[i] + list[i].usd; }
+      this._cum = { version: this.version, ts, sum };
+    }
+    const { ts, sum } = this._cum;
+    const lower = (t) => { let lo = 0, hi = ts.length; while (lo < hi) { const m = (lo + hi) >> 1; if (ts[m] < t) lo = m + 1; else hi = m; } return lo; };
+    return sum[lower(t1)] - sum[lower(t0)];
   }
 
   // USD of replies stamped in [t0, t1).

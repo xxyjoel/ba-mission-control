@@ -44,7 +44,7 @@ const UU = '44444444-4444-4444-8444-444444444444';
 test('every store write lands 0600 in a 0700 config dir', async () => {
   const { saveSettings, SETTINGS_DEFAULTS } = await import('../tui/lib/settings.js');
   const { syncFromSnapshot } = await import('../tui/lib/sessionStore.js');
-  const { CostStore } = await import('../tui/lib/costStore.js');
+  const { savePlanHistory, recordReading, emptyHistory } = await import('../tui/lib/planRate.js');
   const { loadTemplates } = await import('../tui/lib/templateStore.js');
   const { acquireInstanceLock, releaseInstanceLock } = await import('../tui/lib/instanceLock.js');
 
@@ -54,14 +54,12 @@ test('every store write lands 0600 in a 0700 config dir', async () => {
     slot: 1, status: 'idle', id: 's1', sessionId: UU, cwd: '/repo/x',
     branch: 'main', model: 'opus-4.8', name: 'x', permissionMode: 'acceptEdits',
   }]);
-  const cs = new CostStore();
-  cs.update([{ id: 's1', sessionId: UU, status: 'idle', costSession: 0 }]);
-  cs.update([{ id: 's1', sessionId: UU, status: 'idle', costSession: 1.5 }]);
+  savePlanHistory(recordReading(emptyHistory(), { t: 1, pct: 5, resetsAt: Date.now() + 3600_000 }));
   acquireInstanceLock();
   loadTemplates();
 
   assert.equal(mode(cfg), '700', 'config dir 0700');
-  for (const f of ['settings.json', 'settings.json.bak', 'sessions.json', 'costs-week.json', 'mc.lock', 'templates.json']) {
+  for (const f of ['settings.json', 'settings.json.bak', 'sessions.json', 'plan-rate.json', 'mc.lock', 'templates.json']) {
     assert.equal(mode(join(cfg, f)), '600', `${f} 0600`);
   }
   releaseInstanceLock();

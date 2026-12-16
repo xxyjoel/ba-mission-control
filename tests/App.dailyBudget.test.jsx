@@ -1,5 +1,5 @@
 // tests/App.dailyBudget.test.jsx — 0447: the daily budget (settings.dailyBudgetUSD
-// vs costStore.dayCost()) is checked on EVERY launch path, not just
+// vs today's spending; 0520: the recount, here a FakeLedger) is checked on EVERY launch path, not just
 // launchSession. Before the fix only launchSession checked; launchFromRecord
 // (:resume, multi-restore, :resume-all, boot auto-resume), :clear/:restart and
 // :cr called fleet.launch / fleet.resume directly and spent past the budget.
@@ -24,10 +24,12 @@ const React = await import('react');
 const { render } = await import('ink-testing-library');
 const { default: App } = await import('../tui/App.jsx');
 const { FakeFleet, strip, tick } = await import('./lib/fakeFleet0408.js');
-const { isoDay, isoWeek } = await import('../tui/lib/costStore.js');
+const { FakeLedger } = await import('./lib/fakeLedger.js');
 
 const AUTH = { ok: true, plan: 'mock', account: 'test', source: 'env' };
-const mount = (fleet) => render(React.createElement(App, { fleet, auth: AUTH }));
+// 0520: today's spending comes from the ledger; reset() sets `spent`.
+let ledger = new FakeLedger();
+const mount = (fleet, costLedger = ledger) => render(React.createElement(App, { fleet, auth: AUTH, costLedger }));
 const toasts = (f) => strip(f).split('\n').filter(l => /●/.test(l)).map(l => l.replace(/.*●\s*/, '').trim());
 const BUDGET_RX = /daily budget reached/;
 const launches = (fleet) => fleet.calls.filter(c => c[0] === 'launch' || c[0] === 'resumeFromRecord');
@@ -39,17 +41,14 @@ async function type(stdin, line) {
 }
 
 function reset({ budget = 5, spent = 10, settings = {}, sessions = null, templates = null } = {}) {
-  for (const f of ['settings.json', 'settings.json.bak', 'costs-week.json', 'costs-week.json.bak',
+  for (const f of ['settings.json', 'settings.json.bak', 'plan-rate.json',
     'sessions.json', 'sessions.json.bak', 'templates.json']) {
     try { rmSync(join(CFG, f), { force: true }); } catch {}
   }
   writeFileSync(join(CFG, 'settings.json'), JSON.stringify({
     dailyBudgetUSD: budget, broadcastStaggerMs: 150, plugin_compactRestart: true, ...settings,
   }));
-  writeFileSync(join(CFG, 'costs-week.json'), JSON.stringify({
-    currentWeek: isoWeek(), currentDay: isoDay(),
-    weeks: { [isoWeek()]: spent }, days: { [isoDay()]: spent }, lastSeen: {},
-  }));
+  ledger = new FakeLedger({ spent });
   if (sessions) {
     writeFileSync(join(CFG, 'sessions.json'), JSON.stringify({
       version: 2, savedAt: Date.now(), openSlots: [], history: [], bySlot: sessions,
@@ -192,5 +191,42 @@ test('0447 under budget: :resume <slot> still resumes (no false refusal)', async
   await type(stdin, 'resume 3');
   assert.equal(launches(fleet).length, 1);
   assert.ok(!toasts(lastFrame()).some(t => BUDGET_RX.test(t)));
+  unmount();
+});
+
+// 0520: the first count of today's spending takes about a second. Until it
+// is done a budget refuses rather than guesses, and boot auto-resume waits.
+test('0520 budget set, count not done yet: :resume refuses with a "counting" toast', async () => {
+  reset({ budget: 50, sessions: { 3: rec() } });
+  const fleet = new FakeFleet([]);
+  const { stdin, lastFrame, unmount } = mount(fleet, new FakeLedger({ spent: 0, ready: false }));
+  await tick(); await tick();
+  await type(stdin, 'resume 3');
+  assert.deepEqual(launches(fleet), []);
+  assert.ok(toasts(lastFrame()).some(t => /counting today's spending/.test(t)), JSON.stringify(toasts(lastFrame())));
+  unmount();
+});
+
+test('0520 boot auto-resume waits for the count, then resumes under budget', async () => {
+  reset({ budget: 50, settings: { autoResumeOnStart: true }, sessions: { 3: rec() } });
+  const fleet = new FakeFleet([]);
+  const slow = new FakeLedger({ spent: 1, ready: false });
+  const { lastFrame, unmount } = mount(fleet, slow);
+  await tick(700);
+  assert.deepEqual(launches(fleet), [], 'nothing before the count');
+  slow.becomeReady();
+  await tick(); await tick();
+  assert.equal(launches(fleet).length, 1, `resumed after the count; calls: ${JSON.stringify(fleet.calls)}`);
+  assert.ok(!toasts(lastFrame()).some(t => /counting/.test(t)));
+  unmount();
+});
+
+test('0520 no budget: launches never wait for the count', async () => {
+  reset({ budget: 0, sessions: { 3: rec() } });
+  const fleet = new FakeFleet([]);
+  const { stdin, unmount } = mount(fleet, new FakeLedger({ spent: 999, ready: false }));
+  await tick(); await tick();
+  await type(stdin, 'resume 3');
+  assert.equal(launches(fleet).length, 1);
   unmount();
 });

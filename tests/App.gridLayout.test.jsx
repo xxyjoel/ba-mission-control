@@ -110,7 +110,7 @@ test('0459 grid layout: every visible card keeps each labelled row intact', asyn
   assert.equal(count(/ctx [│·]+ 1\.0k 0%/g), cards, `ctx row per card:\n${frame}`);
   assert.equal(count(/tok\/min 0 /g), cards, `tok/min row per card:\n${frame}`);
   assert.equal(count(/⟳0 [^│┃]*○\? [│┃]/g), cards, `vitals row per card:\n${frame}`);
-  assert.equal(count(/\$0\.01 ses +100↓ 50↑/g), cards, `foot row per card:\n${frame}`);
+  assert.equal(count(/[│┃] +100↓ 50↑ [│┃]/g), cards, `foot row per card:\n${frame}`);
   // Card width from the top border of the first card row.
   const top = frame.split('\n').find((l) => /^[┏╭]/.test(l)) || '';
   const firstW = top.search(/[┓╮]/) + 1;

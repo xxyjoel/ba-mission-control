@@ -11,8 +11,8 @@ import { Box, Text } from 'ink';
 import { fmtK, fmtMoney, fmtMoneyMeasured, fmtKMeasured, barCells, sparkLine } from './lib/format.js';
 import { staleBackgroundSessions } from '../server/claudeSessions.mjs';
 import { usageAgeText } from './lib/usage.js';
+import { budgetTone, fmtWeek } from './lib/headerModel.js';
 
-const WEEK_CAP = 250;
 const BAR_W    = 24;
 const SPARK_W  = 22;
 
@@ -80,21 +80,23 @@ function ClaudePlanCells({ usage, fmtReset, theme }) {
   );
 }
 
-function WeekBar({ weekCost, theme }) {
+// 0520: the plan week's total (≈ estimate for the account, or this Mac's $)
+// against the weeklyBudgetUSD setting. No budget: no bar.
+function WeekBar({ weekCost, weekKind = 'mac', weekBudget = 0, theme }) {
   const cWk = weekCost || 0;
-  const pct = Math.min(1, cWk / WEEK_CAP);
-  const cells = barCells({ value: pct, width: BAR_W });
-  const weekHot = pct > 0.8;
+  const tone = budgetTone(cWk, weekBudget);
+  const color = tone === 'red' ? theme.red : tone === 'yellow' ? theme.yellow : theme.fg;
+  const cells = weekBudget > 0 ? barCells({ value: Math.min(1, cWk / weekBudget), width: BAR_W }) : null;
   return (
     <>
       <Text color={theme.dim}>cost·week </Text>
-      <Text color={weekHot ? theme.yellow : theme.fg}>{fmtMoney(cWk)}</Text>
-      <Text color={theme.dim}>/${WEEK_CAP} </Text>
-      <Text color={theme.faint}>[</Text>
-      {cells.map((c, i) => (
+      <Text color={color}>{fmtWeek(cWk, weekKind)}</Text>
+      {cells && <Text color={theme.dim}>/${Math.round(weekBudget)} </Text>}
+      {cells && <Text color={theme.faint}>[</Text>}
+      {cells && cells.map((c, i) => (
         <Text key={i} color={c.kind === 'full' ? theme.accent : c.kind === 'partial' ? theme.brBlue : theme.faint}>{c.char}</Text>
       ))}
-      <Text color={theme.faint}>]</Text>
+      {cells && <Text color={theme.faint}>]</Text>}
     </>
   );
 }
@@ -119,7 +121,7 @@ function BgCell({ background, theme }) {
 }
 
 // Classic single-line Aggregate (Claude-only / one connected subscription).
-function AggregateClassic({ agents, fleetTpm, aggSpark, theme, usage, fmtReset, weekCost = 0, background }) {
+function AggregateClassic({ agents, fleetTpm, aggSpark, theme, usage, fmtReset, weekCost = 0, weekKind, weekBudget, background }) {
   const live = agents.filter(a => a.status !== 'empty');
   const tIn  = live.reduce((s, a) => s + (a.tokensIn  || 0), 0);
   const tOut = live.reduce((s, a) => s + (a.tokensOut || 0), 0);
@@ -142,7 +144,7 @@ function AggregateClassic({ agents, fleetTpm, aggSpark, theme, usage, fmtReset, 
         <Text color={theme.fg}>{fmtMoney(cSes)}</Text>
       </Cell>
       <Cell theme={theme}>
-        <WeekBar weekCost={weekCost} theme={theme} />
+        <WeekBar weekCost={weekCost} weekKind={weekKind} weekBudget={weekBudget} theme={theme} />
       </Cell>
       {usage && (
         <Cell theme={theme}>
@@ -158,7 +160,7 @@ function AggregateClassic({ agents, fleetTpm, aggSpark, theme, usage, fmtReset, 
   );
 }
 
-function ClaudeSegment({ agents, theme, usage, fmtReset, weekCost, background, last, connected = true, detail = null }) {
+function ClaudeSegment({ agents, theme, usage, fmtReset, weekCost, weekKind, weekBudget, background, last, connected = true, detail = null }) {
   const live = agents.filter(a => a.status !== 'empty');
   const tIn = sumMeasured(live, 'tokensIn');
   const tOut = sumMeasured(live, 'tokensOut');
@@ -179,7 +181,7 @@ function ClaudeSegment({ agents, theme, usage, fmtReset, weekCost, background, l
       <Text color={theme.faint}> </Text>
       <Text color={theme.brBlue}>{fmtKMeasured(tOut)}↑</Text>
       <Text color={theme.faint}>{' · '}</Text>
-      <WeekBar weekCost={weekCost} theme={theme} />
+      <WeekBar weekCost={weekCost} weekKind={weekKind} weekBudget={weekBudget} theme={theme} />
       <Text color={theme.faint}>{' · '}</Text>
       <Text color={theme.dim}>{live.length} live</Text>
       {background !== undefined && (
@@ -225,7 +227,7 @@ function CursorSegment({ agents, theme, usageSyncOn, last, connected = true, det
 }
 
 function AggregateMulti({
-  agents, theme, usage, fmtReset, weekCost = 0, background,
+  agents, theme, usage, fmtReset, weekCost = 0, weekKind, weekBudget, background,
   providers, cursorUsageSync = false,
 }) {
   const byId = new Map();
@@ -246,6 +248,8 @@ function AggregateMulti({
                 usage={usage}
                 fmtReset={fmtReset}
                 weekCost={weekCost}
+                weekKind={weekKind}
+                weekBudget={weekBudget}
                 background={background}
                 connected={byId.get(id)?.ok !== false}
                 detail={byId.get(id)?.detail || null}
@@ -288,7 +292,7 @@ function AggregateMulti({
 }
 
 export default function Aggregate({
-  agents, fleetTpm, aggSpark, theme, usage, fmtReset, weekCost = 0, background,
+  agents, fleetTpm, aggSpark, theme, usage, fmtReset, weekCost = 0, weekKind, weekBudget, background,
   // 0420: when 2+ subscriptions are connected, render per-provider segments.
   providers = null,
   cursorUsageSync = false,
@@ -302,6 +306,8 @@ export default function Aggregate({
         usage={usage}
         fmtReset={fmtReset}
         weekCost={weekCost}
+        weekKind={weekKind}
+        weekBudget={weekBudget}
         background={background}
         providers={providers}
         cursorUsageSync={cursorUsageSync}
@@ -317,6 +323,8 @@ export default function Aggregate({
       usage={usage}
       fmtReset={fmtReset}
       weekCost={weekCost}
+      weekKind={weekKind}
+      weekBudget={weekBudget}
       background={background}
     />
   );
