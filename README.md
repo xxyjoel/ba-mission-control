@@ -4,7 +4,8 @@
   <strong>Run a fleet of Claude Code agents. Know what every one of them costs.</strong><br>
   A keyboard-first terminal TUI for <strong>real</strong> <code>claude</code> CLI agents —
   10 slots by default (the setting goes up to 64), every conversation saved and brought back
-  with one command, with spend measured per session and limits that refuse new work once reached.<br>
+  with one command, with spend measured per session and limits that refuse new work once reached.
+  Each session shows exactly whose turn it is, a health score, and its own power, CPU and memory.<br>
   No GUI. No Electron. No prefix keys.
 </p>
 
@@ -56,10 +57,49 @@ resumes, `:clear` / `:restart` and `:cr` once the fleet reaches its daily figure
 next message or launch: a turn that is already running finishes, so the final total can
 end up a little past the figure. These refuse work; they do not just report it afterwards.
 
-**Never hunt for the stuck one.** Status comes from the state Claude Code writes
-about itself and from its lifecycle hooks, not from watching a pane go quiet or
-reading claude's text, so a session blocked on a permission prompt reads as
-needing you rather than as idle. Answer it with one key from the grid.
+**Know whose turn it is.** Status comes from the state Claude Code writes about
+itself and from its hooks. mc does not guess from a quiet pane or from claude's
+text. Each card's last row says what the session needs:
+
+- `needs approval` (red) or `needs input` (yellow): claude is waiting on you.
+  Answer with one key from the grid.
+- `new reply · read it →` (light orange): claude finished a turn you have not
+  read yet.
+- `your turn →` (green): claude is idle and nothing runs in the background.
+- `check back`: work is still running, in the turn or in the background.
+- `Bash · 8m of 10m`: a long tool call shows its own clock, not a guess that it
+  is stuck.
+
+Nothing that is still running ever reads green. Shell jobs and agents a session
+left running in the background show on its card with their age.
+
+**Watch the fleet and one session side by side.** The side layout puts compact
+cards on the left and the selected session's live claude screen beside them.
+`↵` types into it and `Ctrl+Q` steps back. The header is one row. Settings, New
+Session, `:repos` and the shell open as pop-ups in front of the cards.
+
+**See what each session costs your Mac.** From 180 columns, a power column shows
+each session's energy, CPU and memory. Above it are the Mac's watts, CPU, memory,
+compression and swap, and the 10 apps and services using the most energy. CPU
+and memory refresh every second; the apps and sessions every second on mains
+power and every 5 s on battery. On a Mac, mc reads all of it itself, with no
+root and no extra app.
+
+**Details and diffs for every session.** The details tab lists the processes and
+listening ports under a session, its MCP servers and its background jobs, and
+stops a port a finished session left open (`x`, then `y`). The changes tab lists
+the folder's changed files from git, with lines added and removed, and shows the
+diff beside the list.
+
+**A health score for every session.** mc scores each session from its own
+transcript: stuck loops, failed tools, token efficiency and how the prompts are
+going. The 0–100 score and its trend sit on every card. Nothing extra to
+install.
+
+**A shell beside your agents.** `!` (Shift+1) opens a shell in a pop-up over the
+fleet. Opened from a card, it moves to that session's folder. It keeps its
+history and folder between uses. Run `git`, sign in to your cloud, or look at
+the files an agent is changing, without leaving mc.
 
 **Find the agents you forgot you were paying for.** `:bg` lists the conversations
 claude is running outside your fleet — the ones a force-closed terminal left behind,
