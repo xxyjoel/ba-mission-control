@@ -101,7 +101,7 @@ const ROWS_0459 = [
   [6, /^│ ▸ 1\/2/,                 'triage: marker + burndown count'],
   [7, /^│ ↳ \S/,                   'current item'],
   [8, /^│ ⟳120\b.*●1m │$/,         'vitals: turns + state age at right edge'],
-  [9, /^│ \$32\.79 ses/,           'foot: session cost + label'],
+  [9, /^│ +\S+↓/,                  'foot: tokens in (0520: no cost on the card)'],
 ];
 
 for (let width = 20; width <= 43; width++) {

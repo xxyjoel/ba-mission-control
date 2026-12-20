@@ -34,19 +34,42 @@ import { trackSubagentJobs } from './bgShellJobs.mjs';
 // when a file actually grows.
 const POLL_MS = 1500;
 
+// 0519: retained sub-agent message.id entries (same idea as jsonlConnector's
+// USAGE_BY_MSG_MAX). Only ids still streaming matter; FIFO keeps the newest.
+const SUB_USAGE_BY_MSG_MAX = 512;
+
 // Pure: fold one sidechain usage block into the parent agent. Exported for unit
 // tests. Returns true if anything was added.
-export function applySidechainUsage(agent, usage, modelId) {
+//
+// 0519: claude writes SEVERAL lines per sub-agent reply while it streams, all
+// with the same message.id. Summing every line counted a reply 2-3 times
+// (measured 2026-12-16 on one session: $63.31 summed vs $27.74 with one per
+// reply, which made the session's cost 30% too high). With `msgId` we apply
+// only the growth over what that reply already added, like jsonlConnector.
+// Without an id the block is added as before.
+export function applySidechainUsage(agent, usage, modelId, msgId = null) {
   if (!usage) return false;
   const incIn    = (usage.input_tokens || 0) + (usage.cache_creation_input_tokens || 0);
   const incCache = usage.cache_read_input_tokens || 0;
   const incOut   = usage.output_tokens || 0;
   if (!incIn && !incCache && !incOut) return false;
-  agent.tokensIn        = (agent.tokensIn        || 0) + incIn;
-  agent.tokensCacheRead = (agent.tokensCacheRead || 0) + incCache;
-  agent.tokensOut       = (agent.tokensOut       || 0) + incOut;
-  agent.costSession     = (agent.costSession     || 0) + deriveCost(usage, modelId);
-  updateSpark(agent, incIn + incOut);   // fresh throughput only — cache reads re-count context, would inflate ~100×
+  const incCost  = deriveCost(usage, modelId);
+  let dIn = incIn, dCache = incCache, dOut = incOut, dCost = incCost;
+  if (msgId) {
+    if (!(agent._subUsageByMsg instanceof Map)) agent._subUsageByMsg = new Map();
+    const p = agent._subUsageByMsg.get(msgId);
+    if (p) { dIn -= p.in; dCache -= p.cache; dOut -= p.out; dCost -= p.cost; }
+    agent._subUsageByMsg.set(msgId, { in: incIn, cache: incCache, out: incOut, cost: incCost });
+    while (agent._subUsageByMsg.size > SUB_USAGE_BY_MSG_MAX) {
+      agent._subUsageByMsg.delete(agent._subUsageByMsg.keys().next().value);
+    }
+    if (!dIn && !dCache && !dOut && !dCost) return false;
+  }
+  agent.tokensIn        = (agent.tokensIn        || 0) + dIn;
+  agent.tokensCacheRead = (agent.tokensCacheRead || 0) + dCache;
+  agent.tokensOut       = (agent.tokensOut       || 0) + dOut;
+  agent.costSession     = (agent.costSession     || 0) + dCost;
+  if (dIn + dOut > 0) updateSpark(agent, dIn + dOut);   // fresh throughput only — cache reads re-count context, would inflate ~100×
   // NB: context intentionally untouched.
   return true;
 }
@@ -210,7 +233,7 @@ export function startSubagentUsageTailer({ agent, statPollMs = POLL_MS, settleId
       let ev;
       try { ev = JSON.parse(line); } catch { continue; }
       const u = ev?.message?.usage;
-      if (u && applySidechainUsage(agent, u, ev.message?.model)) changed = true;
+      if (u && applySidechainUsage(agent, u, ev.message?.model, ev.message?.id || null)) changed = true;
       // 0488: the sub-agent's background Bash jobs, named on the parent slot.
       if (agent.bgJobs instanceof Map && trackSubagentJobs(agent, ev)) changed = true;
     }

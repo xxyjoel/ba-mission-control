@@ -57,13 +57,13 @@ test('0479: the zoom stats line never shows a figure cut short', async () => {
 test('0479: a terminal wide enough shows every chip', async () => {
   const line = await statsLine(215);
   for (const f of FULL) assert.ok(line.includes(f), `${f} missing at 215 cols: ${line}`);
-  assert.match(line, /\(wk \$5068\.99\)/);
+  assert.match(line, /\(wk \$5068\.99 Mac\)/, '0520: no rate yet, so the week is this Mac\'s, labelled');
   assert.match(line, /7d 35%/);
 });
 
 test('0479: when room is short, cost outlives the token counts', async () => {
   const line = await statsLine(81);
-  assert.match(line, /\$4281\.56 \(wk \$5068\.99\)/, `cost dropped at 81 cols: ${line}`);
+  assert.match(line, /\$4281\.56 \(wk \$5068\.99 Mac\)/, `cost dropped at 81 cols: ${line}`);
   assert.match(line, /7d 35%/, `usage dropped at 81 cols: ${line}`);
 });
 

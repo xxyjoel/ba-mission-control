@@ -435,9 +435,9 @@ export default function Card({ agent, focused, threshold, warnPct, borderStyle, 
   const msgsStr   = vitalsPart(innerW >= 30, `  ${agent.messageCount || 0}✉`);
   const uptimeStr = vitalsPart(innerW >= 40, `  ⧗${uptime}`);
 
-  // Foot: cost + `ses` are required; then tokens in, then tokens out.
-  const costText = `${model && model.estimatedPricing ? '~' : ''}${fmtMoneyMeasured(agent.costSession)} `;
-  const footUsed = costText.length + 'ses'.length + 1;
+  // Foot: tokens in, then tokens out. 0520: the session's cost moved to the
+  // side layout's details tab (and zoom); the card no longer shows it.
+  const footUsed = 0;
   const tokInText = `${fmtKMeasured(agent.tokensIn)}↓`;
   const tokOutText = ` ${fmtKMeasured(agent.tokensOut)}↑`;
   const showTokIn = footUsed + tokInText.length <= innerW;
@@ -597,14 +597,9 @@ export default function Card({ agent, focused, threshold, warnPct, borderStyle, 
         <Text color={sCol}>{stateText}</Text>
       </Box>
 
-      {/* Foot: session cost + tokens. The weekly cost is a FLEET total (not
-          per-agent), so it lives once in the aggregate bar up top — showing it
-          per-card made every card duplicate the same number. */}
+      {/* Foot: tokens. 0520: no cost here; the session's cost is in the
+          details tab and zoom, the week's total in the header. */}
       <Box>
-        {/* 0408/M4: `~` marks a cost computed from an INHERITED pricing row
-            (models.js estimatedPricing) — it must not pass for a billed figure. */}
-        <Text color={theme.dim}>{costText}</Text>
-        <Text color={theme.faint}>ses</Text>
         <Box flexGrow={1} />
         {showTokIn && <Text color={theme.green}>{tokInText}{showTokOut ? tokOutText : ''}</Text>}
       </Box>

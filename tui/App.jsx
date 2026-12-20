@@ -54,7 +54,12 @@ import Popup from './lib/Popup.jsx';
 import { pushPowerSample } from './side/powerModel.js';
 import { orphanConfirmParts } from './side/detailsLines.js';
 import { normalizeTypedText } from './lib/typedText.js';
-import { CostStore } from './lib/costStore.js';
+import { CostLedger } from '../server/costLedger.mjs';
+import {
+  recordReading, bestRate, withBest, weekFigure, planWeekStart, localMidnight,
+  loadPlanHistory, savePlanHistory,
+} from './lib/planRate.js';
+import { fmtWeek } from './lib/headerModel.js';
 import { syncFromSnapshot, getResumeRecord, listOpenResumeRecords, clearResumeRecord, listHistory, setQuitMode } from './lib/sessionStore.js';
 import { getTemplate, listTemplates, templateSessionProvider } from './lib/templateStore.js';
 import { probeAuth, authSummary } from './lib/auth.js';
@@ -261,6 +266,8 @@ export default function App({
   fleet, auth: initialAuth,
   providers: providerList = listProviders(), loginSpawn,
   onProviderConnected: onProviderConnectedProp, onProviderDisconnected: onProviderDisconnectedProp,
+  // 0520: the spending recount (server/costLedger.mjs). Tests pass a stand-in.
+  costLedger: costLedgerProp = null,
 }) {
   const { exit, suspendTerminal } = useApp();
   const { stdout } = useStdout();
@@ -374,11 +381,18 @@ export default function App({
   const [toasts, setToasts] = useState([]);
   const toastIdRef = useRef(1);
 
-  // Weekly cost store — singleton across the app's lifetime.
-  const costStoreRef = useRef(null);
-  if (!costStoreRef.current) costStoreRef.current = new CostStore();
-  const [weekCost, setWeekCost] = useState(() => costStoreRef.current.weekCost());
-  const [dayCost, setDayCost] = useState(() => costStoreRef.current.dayCost());
+  // 0520: spending. The ledger recounts every Claude Code reply on this Mac
+  // from claude's saved conversations; the plan % history turns that into
+  // an estimate for the whole account (tui/lib/planRate.js). It replaced
+  // CostStore, whose running tally of session costs drifted (days of $12k).
+  const ledgerRef = useRef(null);
+  if (!ledgerRef.current) ledgerRef.current = costLedgerProp || new CostLedger();
+  const planHistRef = useRef(null);
+  if (!planHistRef.current) planHistRef.current = loadPlanHistory();
+  const [costTick, setCostTick] = useState(0);
+  const [weekFig, setWeekFig] = useState({ kind: 'mac', usd: 0, localUsd: 0 });
+  const [dayCost, setDayCost] = useState(0);
+  const weekCost = weekFig.usd;
 
   // Command bar state.
   //  mode: 'normal' | 'filter' | 'command'
@@ -663,7 +677,16 @@ export default function App({
   // on mount; defer slightly so the initial fleet snapshot and toast
   // system are both ready.
   useEffect(() => {
-    const t = setTimeout(() => {
+    let waitReady = null;
+    const t = setTimeout(function boot() {
+      // 0520: with a daily budget set, auto-resume waits for the first count
+      // of today's spending (about a second), else budgetBlocked refuses.
+      const ledger = ledgerRef.current;
+      if (settings.autoResumeOnStart && (settings.dailyBudgetUSD || 0) > 0 && !ledger.ready && !waitReady) {
+        waitReady = () => boot();
+        ledger.once('ready', waitReady);
+        return;
+      }
       // Hint/auto-resume reflect the open-at-close set — the same set
       // `:resume-all` will restart — so the count the user sees matches.
       const recs = listOpenResumeRecords();
@@ -679,7 +702,7 @@ export default function App({
         pushToast(`${recs.length} saved session${recs.length === 1 ? '' : 's'} — :resume-all to restore`, 'info');
       }
     }, 500);
-    return () => clearTimeout(t);
+    return () => { clearTimeout(t); if (waitReady) ledgerRef.current.off('ready', waitReady); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Re-scan whenever the configured locations change (join → stable dep so
@@ -726,7 +749,13 @@ export default function App({
   const budgetBlocked = () => {
     const budget = budgetSettingsRef.current.dailyBudgetUSD || 0;
     if (!(budget > 0)) return false;
-    const spent = costStoreRef.current.dayCost();
+    // 0520: the first count takes about a second; until then today's
+    // spending is unknown, so a budget refuses rather than guesses.
+    if (!ledgerRef.current.ready) {
+      pushToast(`counting today's spending · try again in a moment`, 'warn');
+      return true;
+    }
+    const spent = ledgerRef.current.total(localMidnight());
     if (spent < budget) return false;
     pushToast(
       `daily budget reached · $${spent.toFixed(2)} / $${budget.toFixed(2)} · :budget <usd> to raise`,
@@ -735,18 +764,58 @@ export default function App({
     return true;
   };
 
-  // ── Cost store wiring ───────────────────────────────────
-  // Whenever the fleet emits a new snapshot, fold cost deltas into the
-  // weekly bucket. The store handles its own persistence + ISO-week
-  // rotation. We also overlay costWeek onto every live agent so the
-  // existing card/zoom rendering picks up the persisted value rather than
-  // the per-process figure (which always equals costSession).
+  // ── Spending (0520) ─────────────────────────────────────
+  // The ledger keeps replies from the earlier of the plan week's start and
+  // today's local midnight. It re-checks the active files every 15 s.
+  const usageRef = useRef(usage);
+  usageRef.current = usage;
+  const ledgerSince = (now = Date.now()) => Math.min(planWeekStart(usageRef.current, now, planHistRef.current), localMidnight(now));
+  // Redraw only when a figure can have moved: new replies, the first count
+  // done, a new day or a new window start (0464: an idle mc must not redraw).
+  const costSigRef = useRef('');
   useEffect(() => {
-    const store = costStoreRef.current;
-    const { weekCost: wk, dayCost: dy } = store.update(snapshot.agents);
-    setWeekCost(wk);
-    setDayCost(dy);
-  }, [snapshot]);
+    const ledger = ledgerRef.current;
+    const bump = () => {
+      const sig = `${ledger.ready ? 1 : 0}:${ledger.version}:${ledger.since}:${localMidnight()}`;
+      if (sig === costSigRef.current) return;
+      costSigRef.current = sig;
+      setCostTick(n => n + 1);
+    };
+    ledger.setSince(ledgerSince());
+    ledger.on('change', bump);
+    ledger.start();
+    // A new day (or plan week) moves the window even while nothing is spent.
+    const t = setInterval(() => { ledger.setSince(ledgerSince()); bump(); }, 60_000);
+    t.unref?.();
+    return () => { clearInterval(t); ledger.off('change', bump); ledger.stop(); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Each rise of the plan % is a reading (planRate.recordReading).
+  useEffect(() => {
+    const s = usage?.sevenDay;
+    if (!s || !Number.isFinite(s.usedPct)) return;
+    ledgerRef.current.setSince(ledgerSince());
+    const next = recordReading(planHistRef.current, {
+      t: usage.updatedAt > 0 ? usage.updatedAt : Date.now(), pct: s.usedPct, resetsAt: s.resetsAt,
+    });
+    if (next !== planHistRef.current) { planHistRef.current = next; savePlanHistory(next); }
+  }, [usage]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The figures: this Mac's week and day, this window's best rate, the estimate.
+  useEffect(() => {
+    const ledger = ledgerRef.current;
+    if (!ledger.ready) return;
+    const now = Date.now();
+    const localUsd = ledger.total(planWeekStart(usage, now, planHistRef.current));
+    setDayCost(ledger.total(localMidnight(now)));
+    const resetsAt = usage?.sevenDay?.resetsAt;
+    const w = planHistRef.current.windows?.[String(resetsAt)];
+    const best = w ? bestRate(w.readings, (a, b) => ledger.between(a, b)) : null;
+    if (w) {
+      const next = withBest(planHistRef.current, resetsAt, best);
+      if (next !== planHistRef.current) { planHistRef.current = next; savePlanHistory(next); }
+    }
+    const f = weekFigure({ usage, localUsd, hist: planHistRef.current, best });
+    setWeekFig(prev => (prev.kind === f.kind && prev.usd === f.usd && prev.localUsd === f.localUsd ? prev : f));
+  }, [costTick, usage]);
 
   // Propagate the per-slot cost cap from settings down to the fleet
   // whenever it changes. The fleet pushes the value to every live
@@ -790,16 +859,6 @@ export default function App({
       pushToast(`max sessions kept at ${got} — close sessions in higher slots to shrink further`, 'warn');
     }
   }, [settings.maxSlots, fleet]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Periodic GC of lastSeen entries for dead sessions. Deps [] (NOT [snapshot]): keyed
-  // on snapshot this 30s interval was torn down and recreated every ≤3s (IDLE_TICK_MS),
-  // faster than its own period, so gc() never fired and costStore.lastSeen grew
-  // unbounded (one key per kill+relaunch, persisted to costs-week.json). A stable
-  // interval reads the latest agents via snapshotRef so the empty dep list stays correct.
-  useEffect(() => {
-    const t = setInterval(() => { costStoreRef.current?.gc(snapshotRef.current.agents); }, 30000);
-    return () => clearInterval(t);
-  }, []);
 
   // ── Session persistence (for resume) ───────────────────
   // Mirror the snapshot into ~/.config/claude-mc/sessions.json so sessions can be
@@ -949,12 +1008,9 @@ export default function App({
   }, [settings.syncModelsOnBoot]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Derived ─────────────────────────────────────────────
-  // costStore.weekCost is the FLEET total. It's shown once, authoritatively, in
-  // the Aggregate bar (and Dashboard) — no longer stamped onto every agent's
-  // costWeek (that made every card duplicate it AND made Aggregate's old
-  // sum(costWeek) read N× the real spend). Per-card weekly cost is dropped; only
-  // per-agent costSession is genuinely per-agent. A future per-id weekly bucket
-  // in CostStore could restore true per-card weekly attribution.
+  // 0520: weekCost is the plan week's total (weekFig). It is shown once, in
+  // the header and the Aggregate bar; a session's own cost is in its
+  // details tab and zoom.
   const agents = snapshot.agents;
 
   // Filter pass — when filterActive is set, dim non-matching cards. We
@@ -972,6 +1028,12 @@ export default function App({
   // 0499: is the side panel drawn now? The setting, AND a terminal big enough.
   const sideOn = sideActive(settings.layout, termSize.cols, termSize.rows);
   const sideSelected = sideOn && focusedAgent && focusedAgent.status !== 'empty' ? focusedAgent : null;
+  // 0520: the details tab's COST section — the selected session's share of
+  // the plan week, from the recount.
+  const sideSessionId = sideSelected?.sessionId || null;
+  const sideCost = useMemo(() => (sideSessionId
+    ? { ready: ledgerRef.current.ready, week: ledgerRef.current.sessionSummary(sideSessionId) }
+    : null), [sideSessionId, costTick]);
   // For zoom we MUST pass the live Agent / PtyAgent instance, not the
   // toJSON snapshot in `agents`. PtyPane duck-types on
   // agent.attachZoomView === 'function'; a plain snapshot object has no
@@ -2013,8 +2075,9 @@ export default function App({
         // :budget <usd>  — set daily budget. :budget 0 disables. :budget alone shows status.
         if (!arg) {
           const b = settings.dailyBudgetUSD || 0;
-          const sp = costStoreRef.current.dayCost();
-          pushToast(`today: $${sp.toFixed(2)}${b > 0 ? ` / $${b.toFixed(2)}` : ' · no budget set'}`, 'info');
+          if (!ledgerRef.current.ready) { pushToast(`counting today's spending · try again in a moment`, 'info'); return null; }
+          const sp = ledgerRef.current.total(localMidnight());
+          pushToast(`today on this Mac: $${sp.toFixed(2)}${b > 0 ? ` / $${b.toFixed(2)}` : ' · no budget set'}`, 'info');
           return null;
         }
         const usd = parseFloat(arg);
@@ -2032,7 +2095,7 @@ export default function App({
           pushToast(`no live session focused`, 'warn');
           return null;
         }
-        pushToast(`cost · session ${fmtMoneyMeasured(a.costSession)}  ·  fleet week ${fmtMoney(weekCost || 0)}`, 'info');
+        pushToast(`cost · session ${fmtMoneyMeasured(a.costSession)}  ·  week ${fmtWeek(weekFig.usd, weekFig.kind)}`, 'info');
         return null;
       }
       case 'usage': {
@@ -2827,7 +2890,8 @@ export default function App({
   const headerRow = (
     <Header agents={agents} nowStr={nowStr} theme={theme} width={termCols}
       orphanPorts={procScan?.orphans?.length || 0}
-      usage={usage} fmtReset={fmtReset} weekCost={weekCost} subscriptions={headerSubscriptions} />
+      usage={usage} fmtReset={fmtReset} weekCost={weekCost} weekKind={weekFig.kind}
+      weekBudget={settings.weeklyBudgetUSD || 0} subscriptions={headerSubscriptions} />
   );
 
 
@@ -2925,13 +2989,14 @@ export default function App({
             sign-in, ctx-over count, status, then tokens, session cost, the
             week bar, plan, the activity graph and background sessions. */}
         <FleetInfo agents={agents} threshold={threshold} sessionStr={sessionStr} theme={theme} auth={auth} version={VERSION} subscriptions={headerSubscriptions} />
-        <Aggregate agents={agents} fleetTpm={fleetTpm} aggSpark={aggSpark} theme={theme} usage={usage} fmtReset={fmtReset} weekCost={weekCost} background={snapshot.background} providers={headerSubscriptions} cursorUsageSync={!!settings.cursorUsageSync} />
+        <Aggregate agents={agents} fleetTpm={fleetTpm} aggSpark={aggSpark} theme={theme} usage={usage} fmtReset={fmtReset} weekCost={weekCost} weekKind={weekFig.kind} weekBudget={settings.weeklyBudgetUSD || 0} background={snapshot.background} providers={headerSubscriptions} cursorUsageSync={!!settings.cursorUsageSync} />
         <Box flexShrink={0} paddingX={2} paddingY={1}>
           <Dashboard
             agents={agents}
             threshold={threshold}
             theme={theme}
             weekCost={weekCost}
+            weekKind={weekFig.kind}
             dayCost={dayCost}
             budget={settings.dailyBudgetUSD || 0}
             initialSlot={focusedSlot}
@@ -3091,6 +3156,7 @@ export default function App({
             usage={usage}
             fmtReset={fmtReset}
             weekCost={weekCost}
+            weekKind={weekFig.kind}
             hideUpdateBanner={settings.hideClaudeUpdateBanner !== false}
           />
         </Box>
@@ -3152,6 +3218,7 @@ export default function App({
               running: Object.hasOwn(procScan.bySlot, sideSelected.slot),
             } : null}
             orphans={procScan?.orphans || []}
+            cost={sideCost}
           />
           {powerOn && (
             <>

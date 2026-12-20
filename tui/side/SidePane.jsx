@@ -98,8 +98,8 @@ function ChangesTab({ agent, git, gitPatch, reading, view, width, rows, theme, o
   );
 }
 
-function DetailsTab({ agent, proc, orphans, git, width, rows, theme }) {
-  const lines = detailsLines({ agent, proc, orphans, git, width });
+function DetailsTab({ agent, proc, orphans, git, cost, width, rows, theme }) {
+  const lines = detailsLines({ agent, proc, orphans, git, cost, width });
   const shown = lines.length > rows ? lines.slice(0, Math.max(0, rows - 1)) : lines;
   return (
     <Box flexDirection="column" width={width} height={rows} overflow="hidden">
@@ -121,6 +121,8 @@ export default function SidePane({
   agent, liveAgent, mode, tab, width, height, ptyCols, ptyRows, theme,
   hideUpdateBanner = true, onExitSession, proc, orphans = [],
   git = null, gitPatch = null, changesView = null, onChangesMeasure,
+  // 0520: { week: costLedger.sessionSummary(sessionId), ready } for COST.
+  cost = null,
 }) {
   const typing = mode === 'session';
   const reading = mode === 'read';
@@ -169,7 +171,7 @@ export default function SidePane({
         {!agent ? (
           <Text color={theme.dim}>no session selected</Text>
         ) : tab === 'details' ? (
-          <DetailsTab agent={agent} proc={proc} orphans={orphans} git={git} width={innerW} rows={bodyRows} theme={theme} />
+          <DetailsTab agent={agent} proc={proc} orphans={orphans} git={git} cost={cost} width={innerW} rows={bodyRows} theme={theme} />
         ) : tab === 'changes' ? (
           <ChangesTab agent={agent} git={git} gitPatch={gitPatch} reading={reading} view={changesView}
             width={innerW} rows={bodyRows} theme={theme} onMeasure={onChangesMeasure} />

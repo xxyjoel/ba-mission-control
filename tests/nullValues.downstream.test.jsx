@@ -25,7 +25,6 @@ process.env.MC_CONFIG_DIR = sandbox;
 const { default: Aggregate } = await import('../tui/Aggregate.jsx');
 const { default: Header, FleetInfo } = await import('../tui/Header.jsx');
 const { default: Dashboard } = await import('../tui/modals/Dashboard.jsx');
-const { CostStore } = await import('../tui/lib/costStore.js');
 const { syncFromSnapshot, getResumeRecord } = await import('../tui/lib/sessionStore.js');
 const { THEMES } = await import('../tui/lib/themes.js');
 const { MODELS, registerProviderModels } = await import('../tui/lib/models.js');
@@ -138,41 +137,6 @@ test('Dashboard: sorting by ctx / tpm / cost with a null-valued slot keeps Claud
     const b = await order(mixed, key);
     assert.deepEqual(b, [...a, 'gamma'], `sort ${key}: ${JSON.stringify(b)}`);
   }
-});
-
-test('CostStore: null costSession never baselines, resets or deltas; budgets see $0', () => {
-  const store = new CostStore();
-  // Launch: claude A first sight at 0, null agent present.
-  store.update([{ ...claudeA, costSession: 0 }, nullAgent]);
-  assert.ok(!(SID_N in store.store.lastSeen), 'null does not create a baseline');
-  let r = store.update([{ ...claudeA, costSession: 1.0 }, nullAgent]);
-  assert.equal(r.weekCost, 1.0);
-  assert.equal(r.dayCost, 1.0);
-
-  // A transient null on a slot that HAD a value must not re-anchor lastSeen to 0
-  // (that would re-count the whole total when the value returns).
-  r = store.update([{ ...claudeA, costSession: null }, nullAgent]);
-  assert.equal(store.store.lastSeen[SID_A], 1.0, 'lastSeen untouched by null');
-  assert.equal(r.weekCost, 1.0);
-  r = store.update([{ ...claudeA, costSession: 1.5 }, nullAgent]);
-  assert.equal(r.weekCost, 1.5, 'only the real 0.5 delta accrued');
-
-  // The null provider's first real figure is a baseline (0408/F2 rule).
-  r = store.update([{ ...claudeA, costSession: 1.5 }, { ...nullAgent, costSession: 0.3 }]);
-  assert.equal(r.weekCost, 1.5);
-  assert.equal(store.store.lastSeen[SID_N], 0.3);
-  r = store.update([{ ...claudeA, costSession: 1.5 }, { ...nullAgent, costSession: 0.5 }]);
-  assert.ok(Math.abs(r.weekCost - 1.7) < 1e-9, `later deltas accrue (got ${r.weekCost})`);
-
-  assert.ok(Math.abs(store.dayCost() - 1.7) < 1e-9);
-  const disk = JSON.parse(readFileSync(join(sandbox, 'costs-week.json'), 'utf8'));
-  assert.doesNotMatch(JSON.stringify(disk), /NaN|null/);
-});
-
-test('CostStore: gc keeps a live null-valued slot harmless', () => {
-  const store = new CostStore();
-  store.gc([nullAgent, claudeA]);
-  assert.doesNotMatch(JSON.stringify(store.store), /NaN/);
 });
 
 test('sessionStore: a null-valued slot saves null totals (not 0); Claude totals unchanged', () => {

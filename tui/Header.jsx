@@ -36,11 +36,14 @@ export default function Header({
   // Claude's plan use (abtop's file) and the reset formatter.
   usage = null, fmtReset = null,
   weekCost = 0,
+  // 0520: 'est' (whole account, estimated) or 'mac' (this Mac only), and the
+  // weeklyBudgetUSD setting.
+  weekKind = 'mac', weekBudget = 0,
   // Connected subscriptions; Cursor gets one short cell when signed in.
   subscriptions = null,
 }) {
   const m = headerModel({
-    agents, orphanPorts, usage, fmtReset, weekCost, providers: subscriptions,
+    agents, orphanPorts, usage, fmtReset, weekCost, weekKind, weekBudget, providers: subscriptions,
     zone: localZoneName(), nowStr,
   }, Math.max(0, (width | 0) - 2));
   return (

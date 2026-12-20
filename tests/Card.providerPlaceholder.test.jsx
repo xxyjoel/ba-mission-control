@@ -27,6 +27,10 @@
 // (25;212;212) to white (255;255;255). The slot number, name and ▸ glyph keep
 // accent. Checked line by line against the 1.2.8 fixture on 2026-11-28: no
 // other change.
+//
+// 0520 deliberately changed the foot row of every case: the session's cost
+// (`$0.42 ses`) left the card for the details tab. Checked line by line on
+// 2026-12-16: the foot row lost only its `$… ses` text; no other line changed.
 
 import './lib/force-color.js';
 import React from 'react';
@@ -79,10 +83,11 @@ const nullAgent = (over = {}) => ({
 
 const rowOf = (f, rx) => strip(f).split('\n').find((l) => rx.test(l)) || '';
 
-test('D1: null cost/tokens render `$-.-- ses … -↓ -↑` on the foot row', () => {
+test('D1: null tokens render `-↓ -↑` on the foot row (0520: no cost on the card)', () => {
   const f = frame(nullAgent());
-  const foot = rowOf(f, /ses/);
-  assert.match(foot, /│ \$-\.-- ses +-↓ -↑ │$/, `foot row: ${JSON.stringify(foot)}`);
+  const foot = rowOf(f, /-↓ -↑/);
+  assert.match(foot, /│ +-↓ -↑ │$/, `foot row: ${JSON.stringify(foot)}`);
+  assert.doesNotMatch(strip(f), /ses\b|\$-\.--/, 'the card shows no cost');
   assert.doesNotMatch(foot, /\?/, 'placeholder is not the UNKNOWN marker');
   assert.doesNotMatch(foot, /\$0\.00|0↓|0↑/, 'no fabricated zero');
 });
@@ -123,6 +128,6 @@ test('D1: a null-valued card keeps the fixed 11-row shape', () => {
 
 test('D1: a real zero is still a zero, not a placeholder', () => {
   const f = frame(nullAgent({ costSession: 0, tokensIn: 0, tokensOut: 0, context: 0, lastTokRate: 0 }));
-  assert.match(rowOf(f, /ses/), /\$0\.00 ses +0↓ 0↑/);
+  assert.match(rowOf(f, /0↓ 0↑/), /│ +0↓ 0↑ │$/);
   assert.match(rowOf(f, /tok\/min/), /tok\/min 0 /);
 });

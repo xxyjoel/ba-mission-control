@@ -73,13 +73,14 @@ test('D2: idle WITHOUT background agents keeps the existing verbs', () => {
   })), /ready to review/);
 });
 
-test('M4: estimatedPricing model marks the session cost with ~', () => {
-  const f = frameFor(agent({ model: 'fable-5.1' }));
-  assert.match(f, /~\$0\.42 ses/, 'estimated cost must carry the ~ prefix');
-});
-
-test('M4: verified pricing renders the cost with no ~', () => {
-  const f = frameFor(agent({ model: 'sonnet-4.6' }));
-  assert.match(f, /\$0\.42 ses/);
-  assert.doesNotMatch(f, /~\$/);
+// M4 moved with the session cost (0520): the card shows no cost; the details
+// tab's COST section marks a cost from inherited pricing with ~.
+test('M4: the card shows no session cost; the details tab marks estimated pricing with ~', async () => {
+  const { costLines } = await import('../tui/side/detailsLines.js');
+  const est = agent({ model: 'fable-5.1' });
+  assert.doesNotMatch(frameFor(est), /\$\d|ses\b/, 'no cost on the card');
+  const text = (a) => costLines(a, { ready: true, week: null }).map(l => l.map(p => p.text).join('')).join('\n');
+  assert.match(text(est), /since start +~\$0\.42/);
+  assert.match(text(agent({ model: 'sonnet-4.6' })), /since start +\$0\.42/);
+  assert.doesNotMatch(text(agent({ model: 'sonnet-4.6' })), /~\$/);
 });

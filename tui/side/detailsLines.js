@@ -3,6 +3,9 @@
 // Sections, in order:
 //   CHANGES          0505: a summary of the session's code edits and the
 //                    folder's git state; the changes tab has the diff
+//   COST             0520: the session's cost since it started, and this plan
+//                    week's share recounted from claude's saved conversations
+//                    (by model, advisor calls, tokens). Moved here from the card.
 //   PROCESSES        what runs under this session's claude: pid, program,
 //                    cpu, memory, listening ports. Program NAMES only — never
 //                    arguments or command lines.
@@ -15,7 +18,8 @@
 // name here (server, skill, program, error text) comes from outside mc, so it
 // goes through humanize() + trunc() before it can reach the terminal.
 
-import { fmtMem, trunc, humanize, fmtDurShort } from '../lib/format.js';
+import { fmtMem, trunc, humanize, fmtDurShort, fmtK, fmtMoney, fmtMoneyMeasured } from '../lib/format.js';
+import { resolveAgentModel } from '../lib/models.js';
 import { summaryParts, gitParts } from './changesLines.js';
 
 const T = (text, tone = 'fg') => ({ text, tone });
@@ -61,7 +65,36 @@ export function orphanConfirmParts(o) {
   ];
 }
 
-export function detailsLines({ agent, proc = null, orphans = [], git = null, width = 80, now = Date.now() }) {
+// costLines — 0520. `cost` is { week: costLedger.sessionSummary(), ready }.
+// "since start" is the session's own running figure (agent.costSession);
+// "this week" is the recount for the plan week. Both at API prices.
+const shortModel = (m) => String(m || '').replace(/^claude-/, '').replace(/-(\d+)-(\d+)$/, ' $1.$2').replace(/-(\d+)$/, ' $1');
+export function costLines(agent, cost, width = 80) {
+  const out = [];
+  const est = agent?.costSession != null && resolveAgentModel(agent)?.estimatedPricing ? '~' : '';
+  out.push([T('  since start  ', 'dim'), T(`${est}${fmtMoneyMeasured(agent?.costSession ?? 0)}`, 'fg')]);
+  const w = cost?.week;
+  if (!cost || !cost.ready) {
+    out.push([T('  this week    ', 'dim'), T('counting…', 'faint')]);
+    return out;
+  }
+  if (!w || !w.messages) {
+    out.push([T('  this week    ', 'dim'), T('$0.00', 'fg'), T('  no replies this plan week', 'faint')]);
+    return out;
+  }
+  const adv = w.advisorUsd > 0.005 ? [T(` · advisor ${fmtMoney(w.advisorUsd)}`, 'dim')] : [];
+  out.push([T('  this week    ', 'dim'), T(fmtMoney(w.usd), 'fg'), T(` · ${w.messages} replies`, 'dim'), ...adv]);
+  const models = Object.entries(w.byModel || {}).sort((a, b) => b[1] - a[1])
+    .map(([m, usd]) => `${clean(shortModel(m), 16)} ${fmtMoney(usd)}`);
+  if (models.length) {
+    const packed = pack(models, Math.max(20, width - 15), '', ' · ');
+    packed.forEach((l, i) => out.push([T(i ? '               ' : '  by model     ', 'dim'), T(l, 'fg')]));
+  }
+  out.push([T('  tokens       ', 'dim'), T(`in ${fmtK(w.tokIn)} · out ${fmtK(w.tokOut)} · cache read ${fmtK(w.tokCacheRead)}`, 'dim')]);
+  return out;
+}
+
+export function detailsLines({ agent, proc = null, orphans = [], git = null, cost = null, width = 80, now = Date.now() }) {
   const W = Math.max(30, width | 0);
   const out = [];
   const head = (title, note) => {
@@ -73,6 +106,10 @@ export function detailsLines({ agent, proc = null, orphans = [], git = null, wid
   head('CHANGES', 'Tab → the changes tab');
   out.push([T('  '), ...summaryParts(agent, now)]);
   out.push([T('  '), ...gitParts(git)]);
+
+  // ── COST (0520) ──
+  head('COST', 'at API prices');
+  out.push(...costLines(agent, cost, W));
 
   // ── PROCESSES ──
   head('PROCESSES', proc ? 'program names only, never arguments' : null);

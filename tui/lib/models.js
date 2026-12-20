@@ -42,6 +42,15 @@
 //   `GET /v1/models` returns ids and display names, NO prices. There is no
 //   feed to read, so these are transcribed from published rates and go stale
 //   silently. PRICING_CHECKED below is the only signal of their age.
+//   0520: claude itself writes its own cost per model, with the token
+//   counts, in `cost-state` lines of each session file (modelUsage.<model>
+//   .costUSD). On 2026-12-16 those lines settled two rates: opus-5.5's cache
+//   read is $0.20 (0.05× input; 94 of 165 readings exact, median error 0%)
+//   and 1-hour cache writes are 2× input (jsonlConnector.CACHE_1H_INPUT_MULT;
+//   at 1.25× no Opus 5.5 reading matched).
+//   TODO(rates-from-cost-state): check every rate against those lines on
+//   each start and flag a model whose prices disagree, so a wrong rate is
+//   found by mc, not by hand (fable-5.1 and sonnet-5 still disagree; 0482).
 //   maxOut — the model's output cap is not published in any feed either. The
 //   alias probe's `maxOutputTokens` is the CLI's per-run limit, a different
 //   number, and overwriting maxOut with it was halving the figure on every
@@ -51,7 +60,7 @@
 //   cliModel / label for a model this file has never seen — the probe and the
 //   Models API sync add the entry themselves.
 export const MODELS = {
-  'opus-5.5':   { label: 'OPUS 5.5',   cliModel: 'claude-opus-5-5',           kind: 'opus',   maxCtx: 1000000, maxOut: 128000, costPerMTokIn: 4,  costPerMTokOut: 20, costPerMTokCacheCreation: 5,     costPerMTokCacheRead: 0.4 },
+  'opus-5.5':   { label: 'OPUS 5.5',   cliModel: 'claude-opus-5-5',           kind: 'opus',   maxCtx: 1000000, maxOut: 128000, costPerMTokIn: 4,  costPerMTokOut: 20, costPerMTokCacheCreation: 5,     costPerMTokCacheRead: 0.2 },
   'opus-5':     { label: 'OPUS 5',     cliModel: 'claude-opus-5',             kind: 'opus',   maxCtx: 1000000, maxOut: 128000, costPerMTokIn: 5,  costPerMTokOut: 25, costPerMTokCacheCreation: 6.25,  costPerMTokCacheRead: 0.5 },
   'opus-4.8':   { label: 'OPUS 4.8',   cliModel: 'claude-opus-4-8',           kind: 'opus',   maxCtx: 1000000, maxOut: 128000, costPerMTokIn: 5,  costPerMTokOut: 25, costPerMTokCacheCreation: 6.25,  costPerMTokCacheRead: 0.5 },
   'opus-4.7':   { label: 'OPUS 4.7',   cliModel: 'claude-opus-4-7',           kind: 'opus',   maxCtx: 1000000, maxOut: 128000, costPerMTokIn: 5,  costPerMTokOut: 25, costPerMTokCacheCreation: 6.25,  costPerMTokCacheRead: 0.5 },
